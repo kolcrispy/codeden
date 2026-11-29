@@ -15,11 +15,13 @@ export const fakeOmp = {
 };
 
 export type Step = Record<string, unknown>;
+export type Script = Step[] | Step[][];
 export type Logged = { method: string; params: Record<string, unknown> & { outcome?: unknown } };
 export type Request = ItemOf<"approval_request"> | ItemOf<"user_question">;
 
 export const isTurnEnd = (e: AgentEvent) =>
-  e.type === "turn.completed" || e.type === "turn.failed" || e.type === "turn.interrupted";
+  (e.type === "turn.completed" || e.type === "turn.failed" || e.type === "turn.interrupted") &&
+  e.threadId.endsWith(":thread-root");
 
 export const completedOf = (events: AgentEvent[], kind: string) =>
   events.flatMap((e) => (e.type === "item.completed" && e.item.kind === kind ? [e.item] : []));
@@ -87,7 +89,7 @@ export function fakeOmpSession() {
     logged(method?: string): Logged[] {
       return readJsonLines<Logged>(logFile()).filter((m) => !method || m.method === method);
     },
-    options(script: Step[], extra: Partial<SessionOptions> = {}): SessionOptions {
+    options(script: Script, extra: Partial<SessionOptions> = {}): SessionOptions {
       const file = join(dir, `script-${Math.random().toString(36).slice(2)}.json`);
       writeFileSync(file, JSON.stringify(script));
       return {
@@ -102,7 +104,7 @@ export function fakeOmpSession() {
         env: { FAKE_OMP_LOG: logFile(), FAKE_OMP_SCRIPT: file, ...extra.env },
       };
     },
-    async open(script: Step[], extra: Partial<SessionOptions> = {}) {
+    async open(script: Script, extra: Partial<SessionOptions> = {}) {
       const adapter = new OmpAdapter({ executable: fakeOmp, probeTimeoutMs: 10_000 });
       const session = await adapter.openSession(omp.options(script, extra));
       sessions.push(session);

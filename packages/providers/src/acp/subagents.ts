@@ -1,20 +1,38 @@
 import { randomUUID } from "node:crypto";
-import type { AgentEvent, ItemOf, ItemStatus } from "@codeden/contracts";
+import type { AgentEvent, ItemOf, ItemStatus, SubagentStats } from "@codeden/contracts";
 import { str } from "../util/text";
 import type { AcpTurnOutcome } from "./errors";
 import { type AcpToolContext, type AcpToolState, toolText } from "./items";
 import { AcpEventMapper, type ThreadCtx } from "./mapper";
 import type { AcpSessionUpdate } from "./protocol";
 
+/** One line of a finished run's transcript, when the agent's own session file holds it. */
+export interface AcpTaskTranscript {
+  role: "user" | "assistant";
+  text: string;
+}
+
 /** What is known about a subagent run when it starts, or what an agent reports about one. */
 export interface AcpTaskReport {
   /** The parent's tool call that runs it (a `Task` call). */
   toolCallId?: string;
+  /** The agent's own id for the run (the child transcript's file name). */
+  agentId?: string;
   description?: string;
   prompt?: string;
   agentType?: string;
   /** How long it ran, when the agent says. */
   durationMs?: number;
+  /** The final answer, when the agent reports one separately from the tool result. */
+  summary?: string;
+  /** The run failed (the tool result says so even when the call completed). */
+  failed?: boolean;
+  /** The call is still running (a start report): the card stays open. */
+  pending?: boolean;
+  /** Tokens, tool calls and duration, when the agent reports them. */
+  stats?: SubagentStats;
+  /** The child's own transcript, read from the agent's session file after it finishes. */
+  transcript?: AcpTaskTranscript[];
 }
 
 /** One subagent: its card in the parent thread and its own child thread. */
@@ -30,6 +48,10 @@ interface Run {
   childSession?: string;
   toolCallId?: string;
   durationMs?: number;
+  stats?: SubagentStats;
+  transcript?: AcpTaskTranscript[];
+  summary?: string;
+  failed?: boolean;
   startedAt: number;
   toolCalls: Set<string>;
   lastMessage?: string;
@@ -94,9 +116,10 @@ export class AcpSubagents {
   /**
    * A subagent the agent reports (Cursor's `cursor/task`). With `card`, a run that has no
    * card yet gets one: finished now, or when its parent tool call finishes if that still
-   * runs. Without, it only fills in what an open run's card lacks.
+   * runs. Without, it only fills in what an open run's card lacks. True when a run was found
+   * or opened.
    */
-  report(task: AcpTaskReport, from: AcpEventMapper, card: boolean): void {
+  report(task: AcpTaskReport, from: AcpEventMapper, card: boolean): boolean {
     const known = task.toolCallId
       ? this.runs.find(
           (r) =>
@@ -107,12 +130,15 @@ export class AcpSubagents {
       : undefined;
     if (known || !card) {
       if (known) this.enrich(known, task);
-      return;
+      return !!known;
     }
     const run = this.open(from, task);
-    if (!run) return;
-    run.durationMs = task.durationMs;
-    if (!task.toolCallId || !from.hasOpenTool(task.toolCallId)) this.finishReported(run);
+    if (!run) return false;
+    this.remember(run, task);
+    if (!task.pending && (!task.toolCallId || !from.hasOpenTool(task.toolCallId))) {
+      this.finishReported(run);
+    }
+    return true;
   }
 
   /** A tool call finished in `from`: reported runs it carries finish with its result. */
@@ -216,8 +242,27 @@ export class AcpSubagents {
 
   /** A reported run ends with its parent tool call's result as its answer (or a failure). */
   private finishReported(run: Run, failure = ""): void {
-    const result = this.taskResult(run);
-    if (result && !failure) {
+    const transcript = (run.transcript ?? []).filter((line) => line.text.trim());
+    const answers = transcript.filter((line) => line.role === "assistant");
+    for (const [index, line] of transcript.entries()) {
+      run.mapper.emitItem(
+        line.role === "user"
+          ? {
+              id: `transcript-${run.key}-${index}`,
+              kind: "user_message",
+              status: "completed",
+              input: { text: line.text, attachments: [] },
+            }
+          : {
+              id: `transcript-${run.key}-${index}`,
+              kind: "assistant_message",
+              status: "completed",
+              text: line.text,
+            },
+      );
+    }
+    const result = run.summary?.trim() || answers.at(-1)?.text.trim() || this.taskResult(run);
+    if (result && !failure && !run.failed && answers.length === 0) {
       run.mapper.emitItem({
         id: `result-${run.key}`,
         kind: "assistant_message",
@@ -225,11 +270,21 @@ export class AcpSubagents {
         text: result,
       });
     }
-    this.settle(run, failure ? "failed" : "completed", failure || undefined);
+    const failed = failure || (run.failed ? result || "Failed" : "");
+    this.settle(run, failed ? "failed" : "completed", failed || undefined);
+  }
+
+  /** Take what a report adds to a known run. */
+  private remember(run: Run, task: AcpTaskReport): void {
+    if (task.durationMs !== undefined) run.durationMs = task.durationMs;
+    if (task.stats) run.stats = task.stats;
+    if (task.transcript) run.transcript = task.transcript;
+    if (task.summary?.trim()) run.summary = task.summary.trim();
+    if (task.failed === true) run.failed = true;
   }
 
   private enrich(run: Run, task: AcpTaskReport): void {
-    if (task.durationMs !== undefined) run.durationMs = task.durationMs;
+    this.remember(run, task);
     const next = { ...run.item };
     if (!next.agentType && task.agentType) next.agentType = task.agentType;
     if (!next.prompt && task.prompt) next.prompt = task.prompt;
@@ -250,16 +305,21 @@ export class AcpSubagents {
     run.mapper.endTurn(outcomeOf(status, note));
     const summary =
       status === "completed"
-        ? (run.lastMessage ?? (this.taskResult(run) || undefined))
-        : (note ?? run.lastMessage);
+        ? (run.summary ?? run.lastMessage ?? (this.taskResult(run) || undefined))
+        : (note ?? run.summary ?? run.lastMessage);
     const durationMs = Math.max(0, Math.round(run.durationMs ?? this.now() - run.startedAt));
+    const stats: SubagentStats = {
+      ...(run.childSession ? { toolUses: run.toolCalls.size } : {}),
+      ...run.stats,
+      durationMs: run.stats?.durationMs ?? durationMs,
+    };
+    const hasStats = Object.values(stats).some((value) => value !== undefined);
     const { summary: _summary, stats: _stats, ...rest } = run.item;
     run.item = {
       ...rest,
       status,
       ...(summary ? { summary } : {}),
-      // A reported run's own steps are unknown, so it has no tool count.
-      stats: { ...(run.childSession ? { toolUses: run.toolCalls.size } : {}), durationMs },
+      ...(hasStats ? { stats } : {}),
     };
     this.o.emit({ type: "item.completed", ...run.parent, item: run.item });
   }

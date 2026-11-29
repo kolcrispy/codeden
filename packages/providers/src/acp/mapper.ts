@@ -122,7 +122,7 @@ export class AcpEventMapper {
     const known = this.tools.get(call.toolCallId);
     const state: AcpToolState = known ? { ...known } : { toolCallId: call.toolCallId };
     mergeToolCall(state, call);
-    addFacts(state, this.opts.describeTool?.(call));
+    addFacts(state, this.opts.describeTool?.(state));
     return state;
   }
 
@@ -220,6 +220,13 @@ export class AcpEventMapper {
     this.emitUsage();
   }
 
+  /** The context size a compaction left, in the current turn. */
+  setContextTokens(tokens: number): void {
+    if (!this.turnId || !Number.isFinite(tokens) || tokens < 0) return;
+    this.usage.contextTokens = Math.round(tokens);
+    this.emitUsage();
+  }
+
   /** The message CodeDen sent, as the turn's user message (ACP doesn't echo prompts). */
   userMessage(input: UserInput): void {
     this.emitItem({ id: `user-${randomUUID()}`, kind: "user_message", status: "completed", input });
@@ -291,7 +298,7 @@ export class AcpEventMapper {
     this.closeText();
     const ctx = { threadId: this.threadId, turnId };
     for (const state of this.tools.values()) {
-      if (state.status === "completed" || state.status === "failed") continue;
+      if (state.status === "completed" || state.status === "failed" || state.hidden) continue;
       const item = toolCallItem(state, this.opts.tools, this.toolItemId(state.toolCallId));
       this.opts.emit({
         type: "item.completed",
@@ -378,12 +385,18 @@ export class AcpEventMapper {
     const known = this.tools.get(call.toolCallId);
     const state: AcpToolState = known ?? { toolCallId: call.toolCallId, startedAt: Date.now() };
     mergeToolCall(state, call);
-    addFacts(state, this.opts.describeTool?.(call));
+    addFacts(state, this.opts.describeTool?.(state));
     this.tools.set(call.toolCallId, state);
     if (!known) this.closeText();
     const done = state.status === "completed" || state.status === "failed";
     const finished = done && state.endedAt === undefined;
     if (done) state.endedAt ??= Date.now();
+    // A call the extension renders itself (a subagent card) has no generic tool item; it still
+    // goes through the same state, permission decisions and completion hook.
+    if (state.hidden) {
+      if ((!known && done) || finished) this.opts.onToolDone?.(state);
+      return;
+    }
     const item = toolCallItem(state, this.opts.tools, this.toolItemId(state.toolCallId));
     const type = done ? "item.completed" : known ? "item.updated" : "item.started";
     if (done && !known)

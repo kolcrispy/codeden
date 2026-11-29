@@ -186,21 +186,21 @@ describe("OMP detection", () => {
     const adapter = new OmpAdapter({ executable: fakeOmp });
     expect(adapter.capabilities()).toMatchObject({
       resume: true,
-      steer: false,
+      steer: true,
       interrupt: true,
       approvals: true,
-      userQuestions: false,
-      subagents: false,
+      userQuestions: true,
+      subagents: true,
       rollback: false,
       fork: false,
       images: false,
-      planMode: false,
+      planMode: true,
       reasoningEffort: true,
       mcp: true,
       skills: false,
       liveAutonomy: true,
       readOnly: true,
-      compact: false,
+      compact: true,
     });
     const session = await adapter.openSession({
       sessionId: "s1",
