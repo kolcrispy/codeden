@@ -14,6 +14,7 @@ export const OMP_AGENT: AcpAgentSpec = {
   label: "oh-my-pi (OMP)",
   args: ["acp"],
   modes: { agent: "default", plan: "plan" },
+  modeSet: "set_mode",
   effortOption: "thought_level",
   effortDefault: "auto",
   steering: { method: "_session/steering" },

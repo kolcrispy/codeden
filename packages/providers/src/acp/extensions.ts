@@ -132,6 +132,11 @@ export interface AcpAgentSpec {
   /** Its mode ids: full tools, planning, and read-only (when it has them). */
   modes: { agent: string; plan?: string; readOnly?: string };
   /**
+   * How a mode change goes over the wire: through the session's `mode` config option (default)
+   * or `session/set_mode`. OMP advertises both and expects `session/set_mode` for plan mode.
+   */
+  modeSet?: "config" | "set_mode";
+  /**
    * The session config option's category for reasoning effort (`thought_level` for agents that
    * expose thinking levels). Absent: the agent has no effort setting, and `configure` never
    * changes one.

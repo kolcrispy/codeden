@@ -70,6 +70,73 @@ describe("oh-my-pi (OMP) steering", () => {
     expect(messages[0]?.text).toBe("Follow-up answer.");
   });
 
+  it("runs a steer OMP could not inject as the next normal turn", async () => {
+    const { session, reader } = await open(
+      [
+        [
+          {
+            request: "session/request_permission",
+            params: {
+              toolCall: {
+                toolCallId: "ask1",
+                kind: "execute",
+                title: "ls",
+                rawInput: { command: "ls" },
+              },
+              options: [
+                { optionId: "allow_once", name: "Allow", kind: "allow_once" },
+                { optionId: "reject_once", name: "Reject", kind: "reject_once" },
+              ],
+            },
+          },
+        ],
+        [
+          {
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "Follow-up answer." },
+            },
+          },
+          { stopReason: "end_turn" },
+        ],
+      ],
+      { autonomy: "supervised", env: { FAKE_OMP_STEER_REFUSE: "1" } },
+    );
+    const asked: ItemOf<"approval_request">[] = [];
+    reader.answer = (item) => {
+      if (item.kind === "approval_request") {
+        asked.push(item);
+        return undefined;
+      }
+      return undefined;
+    };
+    await session.send({ text: "Start", attachments: [] });
+    await reader.until(
+      (event) => event.type === "item.started" && event.item.kind === "approval_request",
+    );
+    await session.steer?.({ text: "Queued follow-up", attachments: [] });
+    expect(logged("_session/steering")).toHaveLength(1);
+    expect(logged("_session/steering")[0]?.params._meta).toEqual({
+      steering: { queue: "steering" },
+    });
+    expect(asked).toHaveLength(1);
+    await session.respond(asked[0]?.requestId ?? "", {
+      kind: "approval",
+      decision: "allow_once",
+    });
+    await reader.until(isTurnEnd);
+    await reader.until(isTurnEnd);
+    expect(
+      reader.all.filter(
+        (event) => event.type === "turn.started" && event.threadId.endsWith(":thread-root"),
+      ),
+    ).toHaveLength(2);
+    const users = completedOf(reader.all, "user_message") as ItemOf<"user_message">[];
+    expect(users.map((item) => item.input.text)).toEqual(["Start", "Queued follow-up"]);
+    const messages = completedOf(reader.all, "assistant_message") as ItemOf<"assistant_message">[];
+    expect(messages.map((item) => item.text)).toEqual(["Follow-up answer."]);
+  });
+
   it("reports a refused steer instead of silently dropping it", async () => {
     const { session, reader } = await open([{ hang: true }], {
       env: { FAKE_OMP_STEER_FAIL: "1" },

@@ -38,12 +38,12 @@ const planApproval = (message: string): Record<string, unknown> => ({
   },
 });
 
-const modeCalls = () => [
-  ...logged("session/set_mode").map((m) => m.params.modeId),
-  ...logged("session/set_config_option")
+const setModeCalls = () => logged("session/set_mode").map((m) => m.params.modeId);
+
+const configModeCalls = () =>
+  logged("session/set_config_option")
     .filter((m) => m.params.configId === "mode")
-    .map((m) => m.params.value),
-];
+    .map((m) => m.params.value);
 
 const answers = () =>
   logged("answer:session/request_permission").map((m) => m.params.outcome as unknown);
@@ -83,7 +83,8 @@ describe("oh-my-pi (OMP) plan mode", () => {
         throw new Error(`plan mode asked the user at ${autonomy}`);
       };
       await reader.turn("Plan the work");
-      expect(modeCalls()).toEqual(["plan"]);
+      expect(setModeCalls()).toEqual(["plan"]);
+      expect(configModeCalls()).toEqual([]);
       expect(answers()).toEqual([
         { outcome: "selected", optionId: "reject_once" },
         { outcome: "selected", optionId: "reject_once" },
@@ -125,6 +126,8 @@ describe("oh-my-pi (OMP) plan mode", () => {
       action: "accept",
       content: { value: "Approve and execute" },
     });
+    expect(setModeCalls()).toContain("plan");
+    expect(configModeCalls()).toEqual([]);
     // OMP's own mode update or CodeDen's plan approval clears it; either way the session hears it.
     expect(reader.all).toContainEqual({ type: "session.updated", planMode: false });
   });
@@ -146,6 +149,7 @@ describe("oh-my-pi (OMP) plan mode", () => {
       events.some((event) => event.type === "session.updated" && event.planMode === false),
     ).toBe(false);
     // The plan approval is the only thing that left plan mode; the session is still planning.
-    expect(modeCalls()).toEqual(["plan"]);
+    expect(setModeCalls()).toEqual(["plan"]);
+    expect(configModeCalls()).toEqual([]);
   });
 });

@@ -516,7 +516,7 @@ export class AcpSession implements ProviderSession {
           : modes.agent;
     const rpc = this.rpc;
     if (!rpc || !this.acpSession || want === this.mode) return;
-    const next = await setMode(rpc, this.acpSession, this.setup, want);
+    const next = await setMode(rpc, this.acpSession, this.setup, want, this.config.spec.modeSet);
     if (!next) return;
     this.setup = next;
     this.mode = want;

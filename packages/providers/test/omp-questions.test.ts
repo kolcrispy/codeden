@@ -61,6 +61,9 @@ describe("oh-my-pi (OMP) questions", () => {
         answers: { q0: ["Blue"], q1: ["EU", "Custom"] },
       };
     };
+    expect(logged("initialize")[0]?.params).toMatchObject({
+      clientCapabilities: { elicitation: { form: {} } },
+    });
     const events = await reader.turn("Ask me");
     expect(asked).toHaveLength(1);
     expect(asked[0]?.questions).toMatchObject([
