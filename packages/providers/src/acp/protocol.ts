@@ -26,6 +26,11 @@ export interface AcpInitializeResult {
   };
   authMethods?: { id: string; name?: string; description?: string }[];
   agentInfo?: { name?: string; version?: string };
+  /**
+   * Top-level vendor metadata. `steering.supported` is where claude-agent-acp, codex-acp and
+   * oh-my-pi advertise `_session/steering`.
+   */
+  _meta?: { steering?: { supported?: boolean } } & Record<string, unknown>;
 }
 
 /** An MCP server handed to the agent in `session/new` and `session/load`. */
@@ -123,6 +128,8 @@ export type AcpToolContent =
 /** A tool call as `tool_call` reports it, and the fields a `tool_call_update` may patch. */
 export interface AcpToolCall {
   toolCallId: string;
+  /** The tool's name, where the agent sends it (a later protocol draft; OMP does). */
+  name?: string | null;
   title?: string | null;
   kind?: AcpToolKind | string | null;
   status?: AcpToolStatus | null;
@@ -210,6 +217,60 @@ export interface AcpPermissionRequest {
 /** `session/request_permission` result. */
 export interface AcpPermissionResult {
   outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
+}
+
+/** A form field requested by `elicitation/create` (`mode: "form"`). */
+export interface AcpElicitationProperty {
+  type?: "string" | "number" | "integer" | "boolean" | "array" | string;
+  title?: string;
+  description?: string;
+  default?: unknown;
+  enum?: string[];
+  enumNames?: string[];
+  oneOf?: { const: string; title?: string; description?: string }[];
+  items?: {
+    type?: string;
+    anyOf?: { const: string; title?: string; description?: string }[];
+    enum?: string[];
+  };
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+}
+
+/** The `requestedSchema` of a form elicitation (a flat object of primitive fields). */
+export interface AcpElicitationSchema {
+  type?: string;
+  properties?: Record<string, AcpElicitationProperty>;
+  required?: string[];
+}
+
+/** `elicitation/create` params. CodeDen advertises form mode only. */
+export interface AcpElicitationRequest {
+  mode?: "form" | "url" | string;
+  sessionId?: string;
+  message?: string;
+  requestedSchema?: AcpElicitationSchema;
+}
+
+/** One value of an accepted form. */
+export type AcpElicitationValue = string | number | boolean | string[];
+
+/**
+ * `elicitation/create` result. `accept` carries the form's content; `decline` is a refusal and
+ * `cancel` a dismissal. Both leave the caller to fail closed.
+ */
+export type AcpElicitationResult =
+  | { action: "accept"; content: Record<string, AcpElicitationValue> }
+  | { action: "decline" }
+  | { action: "cancel" };
+
+/** `_session/steering` result (the vendor extension shared by ACP agents that support it). */
+export interface AcpSteeringResult {
+  outcome?: "injected" | "promptRequired" | "failed" | string;
+  reason?: string;
+  queue?: string;
 }
 
 /** An agent -> client request or notification as it arrived. */
