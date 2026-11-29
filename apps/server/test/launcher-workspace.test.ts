@@ -55,6 +55,17 @@ const prepared = () => {
   return call;
 };
 
+describe("provider session options", () => {
+  it("marks factory and automation sessions as unattended, user sessions not", () => {
+    const factory = env.addSession({ startedBy: { kind: "pm", id: "factory" } });
+    const automation = env.addSession({ startedBy: { kind: "automation", id: "a1" } });
+    const user = env.addSession({ startedBy: { kind: "user" } });
+    expect(launcher.sessionOptions(factory).unattended).toBe(true);
+    expect(launcher.sessionOptions(automation).unattended).toBe(true);
+    expect(launcher.sessionOptions(user).unattended).toBeUndefined();
+  });
+});
+
 describe("new worktrees of a GitHub project", () => {
   it("fetch first, so they can start from the up-to-date default branch", async () => {
     const session = env.addSession({ status: "starting", worktreePath: null, branch: null });

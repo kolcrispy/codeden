@@ -4,6 +4,7 @@ import { ClaudeAdapter } from "./claude/adapter";
 import { CodexAdapter } from "./codex/adapter";
 import { CursorAdapter } from "./cursor/adapter";
 import { GeminiAdapter } from "./gemini/adapter";
+import { OmpAdapter } from "./omp/adapter";
 import { OpenCodeAdapter } from "./opencode/adapter";
 
 /** The set of adapters a runner has loaded, keyed by id. */
@@ -61,7 +62,10 @@ export class ProviderRegistry {
   }
 }
 
-/** Fresh instances of the built-in real providers (Claude Code, Codex, OpenCode, Cursor, Gemini CLI). */
+/**
+ * Fresh instances of the built-in real providers (Claude Code, Codex, OpenCode, Cursor,
+ * Gemini CLI, oh-my-pi).
+ */
 export function builtinProviders(): ProviderAdapter[] {
   return [
     new ClaudeAdapter(),
@@ -69,6 +73,7 @@ export function builtinProviders(): ProviderAdapter[] {
     new OpenCodeAdapter(),
     new CursorAdapter(),
     new GeminiAdapter(),
+    new OmpAdapter(),
   ];
 }
 

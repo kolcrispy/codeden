@@ -27,6 +27,14 @@ describe("permission levels (§11.2)", () => {
     expect(SessionOptions.parse(JSON.parse(JSON.stringify(opts)))).toEqual(opts);
   });
 
+  it("round-trips the unattended flag, and leaves it out by default", () => {
+    const base = { sessionId: "s1", role: "agent", cwd: "/repo", autonomy: "auto" } as const;
+    expect(SessionOptions.parse(base).unattended).toBeUndefined();
+    const opts = SessionOptions.parse({ ...base, unattended: true });
+    expect(SessionOptions.parse(JSON.parse(JSON.stringify(opts)))).toEqual(opts);
+    expect(opts.unattended).toBe(true);
+  });
+
   it("round-trips the session's own branch, and leaves it out by default", () => {
     const base = { sessionId: "s1", role: "agent", cwd: "/repo", autonomy: "auto" } as const;
     expect(SessionOptions.parse(base).ownBranch).toBeUndefined();

@@ -13,6 +13,7 @@
  *   logins from version 2) in its data folder, `opencode`.
  * - Cursor CLI: `auth.json` in a `cursor` config folder, and any credential-like name in
  *   `.cursor` (its file credential store has no documented name).
+ * - oh-my-pi: `agent.db` in `~/.omp` (or `PI_CODING_AGENT_DIR`), its credential store.
  * - GitHub CLI: `hosts.yml` in `gh` or `GitHub CLI`.
  */
 
@@ -30,6 +31,7 @@ const IN_FOLDER: Record<string, RegExp> = {
   ".codex": /^auth\.json$/,
   opencode: /^(auth\.json|mcp-auth\.json|opencode\.db)/,
   cursor: /^auth\.json$/,
+  ".omp": /^agent\.db/,
   gh: /^hosts\.ya?ml$/,
   "github cli": /^hosts\.ya?ml$/,
 };
@@ -43,7 +45,7 @@ const IN_FOLDER: Record<string, RegExp> = {
 export const CREDENTIAL_LIKE = /auth|cred|token|secret|oauth|account|keychain/;
 
 /** Dot folders whose credential-like files are logins, wherever they are. */
-const DOT_FOLDERS = new Set([".claude", ".codex", ".gemini", ".cursor"]);
+const DOT_FOLDERS = new Set([".claude", ".codex", ".gemini", ".cursor", ".omp"]);
 
 /** The known login file names, for wildcards (`cat ~/.codex/*.json` reaches `auth.json`). */
 export const LOGIN_FILE_NAMES = [
@@ -55,6 +57,7 @@ export const LOGIN_FILE_NAMES = [
   "mcp-oauth-tokens.json",
   "mcp-auth.json",
   "opencode.db",
+  "agent.db",
   "hosts.yml",
 ];
 
@@ -64,7 +67,7 @@ export const LOGIN_FILE_NAMES = [
  */
 export function isLoginInProviderFolder(base: string): boolean {
   if (ANYWHERE.some((re) => re.test(base))) return true;
-  return CREDENTIAL_LIKE.test(base) || /^(hosts\.ya?ml|opencode\.db)/.test(base);
+  return CREDENTIAL_LIKE.test(base) || /^(hosts\.ya?ml|opencode\.db|agent\.db)/.test(base);
 }
 
 /** True when `base` (a file name) is a login in the folder named `folder` (both lowercased). */

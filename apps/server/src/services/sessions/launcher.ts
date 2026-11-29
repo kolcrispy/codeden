@@ -15,6 +15,7 @@ import { codedenSystemPrompt, MCP_SERVER_NAME } from "../../mcp/prompt";
 import type { McpTokenStore } from "../../mcp/tokens";
 import type { ArtifactService } from "../artifacts";
 import { errorMessage, ServiceError } from "../errors";
+import { isFactorySession } from "../factory/starter";
 import type { GitBroker } from "../git-broker";
 import type { InboxService } from "../inbox-service";
 import type { ProjectService } from "../projects/project-service";
@@ -388,6 +389,13 @@ export class SessionLauncher {
       // The orchestrator and PMs never write project code (§11.2). Agent sessions at the
       // `read_only` level carry it in `autonomy`, so it can change live.
       readOnly: session.role !== "agent",
+      // Factory and automation sessions have nobody to answer an approval; a dark factory's PM
+      // is watched only by the factory. Providers may then drop project-supplied extensions/MCP.
+      ...(isFactorySession(session) ||
+      session.startedBy?.kind === "automation" ||
+      (project?.autonomyMode === "dark_factory" && session.role === "pm")
+        ? { unattended: true }
+        : {}),
       codedenHome: this.deps.home,
       artifactsDir: this.deps.artifacts?.sessionDir(session.id),
       mcpServers,

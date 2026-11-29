@@ -3,6 +3,7 @@ import {
   AGENT_ALLOW_LIST_NOTICE,
   type AgentEvent,
   type AutonomyLevel,
+  type ReasoningEffort,
   type RuntimeResponse,
   type SessionOptions,
   type UserInput,
@@ -29,7 +30,7 @@ import type {
   AcpSessionSetup,
 } from "./protocol";
 import { type AcpRpc, AcpRpcError, METHOD_NOT_FOUND } from "./rpc";
-import { currentMode, openOrLoad, setMode, setModel } from "./setup";
+import { currentMode, openOrLoad, setEffort, setMode, setModel } from "./setup";
 import { AcpSubagents } from "./subagents";
 
 /**
@@ -60,6 +61,8 @@ export class AcpSession implements ProviderSession {
   private interrupted = false;
   private model: string | undefined;
   private nextModel: string | null | undefined;
+  private effort: ReasoningEffort | undefined;
+  private nextEffort: ReasoningEffort | null | undefined;
   private instructions: string | undefined;
   private mode: string | undefined;
   private planning: boolean;
@@ -101,6 +104,7 @@ export class AcpSession implements ProviderSession {
     this.planning = opts.planMode && !!config.spec.modes.plan;
     this.policy.planning = this.planning;
     this.model = explicitModel(opts.model);
+    this.effort = opts.effort;
     this.acpSession = opts.resumeToken;
   }
 
@@ -117,6 +121,7 @@ export class AcpSession implements ProviderSession {
 
   async configure(change: SessionConfigChange): Promise<void> {
     if (change.model !== undefined) this.nextModel = change.model;
+    if (change.effort !== undefined) this.nextEffort = change.effort;
   }
 
   /** Applies from the next permission request; read-only also switches to the read-only mode. */
@@ -147,7 +152,7 @@ export class AcpSession implements ProviderSession {
     try {
       rpc = await this.ensureAgent();
       if (!pending.stopped) {
-        await this.applyModelChange(rpc);
+        await this.applyChanges(rpc);
         prompt = promptBlocks(
           withInstructions(input, this.instructions),
           agentCan(this.info, "images"),
@@ -322,6 +327,16 @@ export class AcpSession implements ProviderSession {
       const setup = this.setup;
       this.setup = await setModel(rpc, opened.sessionId, setup, this.model).catch(() => setup);
     }
+    if (this.effort && this.config.spec.effortOption) {
+      const setup = this.setup;
+      this.setup = await setEffort(
+        rpc,
+        opened.sessionId,
+        setup,
+        this.config.spec.effortOption,
+        this.effort,
+      ).catch(() => setup);
+    }
     const model = this.model ?? modelsOf(opened.setup)?.current;
     this.events.push({
       type: "session.updated",
@@ -347,15 +362,34 @@ export class AcpSession implements ProviderSession {
     this.mode = want;
   }
 
-  private async applyModelChange(rpc: AcpRpc): Promise<void> {
-    const next = this.nextModel;
-    if (next === undefined || !this.acpSession) return;
+  /** Apply a queued model and/or effort change before the next prompt. */
+  private async applyChanges(rpc: AcpRpc): Promise<void> {
+    if (!this.acpSession) return;
+    const nextModel = this.nextModel;
     this.nextModel = undefined;
-    const model = explicitModel(next);
-    if (!model || model === this.model) return;
-    this.setup = await setModel(rpc, this.acpSession, this.setup, model);
-    this.model = model;
-    this.events.push({ type: "session.updated", model });
+    if (nextModel !== undefined) {
+      const model = explicitModel(nextModel);
+      if (model && model !== this.model) {
+        this.setup = await setModel(rpc, this.acpSession, this.setup, model);
+        this.model = model;
+        this.events.push({ type: "session.updated", model });
+      }
+    }
+    const nextEffort = this.nextEffort;
+    this.nextEffort = undefined;
+    const category = this.config.spec.effortOption;
+    if (nextEffort === undefined || !category) return;
+    if (nextEffort === null) {
+      const fallback = this.config.spec.effortDefault;
+      if (fallback) {
+        this.setup = await setEffort(rpc, this.acpSession, this.setup, category, fallback);
+      }
+      this.effort = undefined;
+      return;
+    }
+    if (nextEffort === this.effort) return;
+    this.setup = await setEffort(rpc, this.acpSession, this.setup, category, nextEffort);
+    this.effort = nextEffort;
   }
 
   private onAgentMode(mode: string): void {

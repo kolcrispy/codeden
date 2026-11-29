@@ -17,7 +17,7 @@ export interface KnownLocationOptions {
  * Tools that package managers install globally (npm, pnpm, Bun, Volta, Homebrew): after their
  * own installer's folders, their global bin folders are tried too (`globalBinDirs`).
  */
-const GLOBAL_TOOLS = new Set(["claude", "codex", "opencode", "gemini", "gh"]);
+const GLOBAL_TOOLS = new Set(["claude", "codex", "opencode", "gemini", "omp", "gh"]);
 
 /**
  * Where a tool's own installer puts it, checked after PATH (§14), then, for the agent CLIs and
@@ -106,6 +106,22 @@ function installerLocations(name: string, opts: KnownLocationOptions): string[] 
       // Homebrew (`brew install gemini-cli`), for apps started from the macOS Finder; npm's
       // global folder is on PATH.
       return platform === "darwin" ? ["/opt/homebrew/bin/gemini", "/usr/local/bin/gemini"] : [];
+    case "omp": {
+      // OMP's installer: `%LOCALAPPDATA%\omp\omp.exe` on Windows, `~/.local/bin` elsewhere;
+      // bun's global bin and Homebrew cover the other install methods.
+      const local = env.LOCALAPPDATA || p.join(home, "AppData", "Local");
+      const bun = p.join(env.BUN_INSTALL || p.join(home, ".bun"), "bin", exe("omp"));
+      if (win) {
+        return [p.join(local, "omp", "omp.exe"), p.join(home, ".local", "bin", "omp.exe"), bun];
+      }
+      return [
+        p.join(home, ".local", "bin", "omp"),
+        bun,
+        ...(platform === "darwin"
+          ? ["/opt/homebrew/bin/omp", "/usr/local/bin/omp"]
+          : ["/home/linuxbrew/.linuxbrew/bin/omp", "/usr/local/bin/omp"]),
+      ];
+    }
     case "gh":
       if (win) {
         const programFiles = env.ProgramFiles || "C:\\Program Files";

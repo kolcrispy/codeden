@@ -1,5 +1,9 @@
 import type { SetupCheck, SetupCommand, SetupToolId } from "@codeden/contracts";
-import { cursorInstallCommand, GEMINI_INSTALL_COMMAND } from "@codeden/providers";
+import {
+  cursorInstallCommand,
+  GEMINI_INSTALL_COMMAND,
+  ompInstallCommand,
+} from "@codeden/providers";
 import type { Exec } from "../exec";
 import type { BrowserProbe } from "./browsers";
 import type { Locate } from "./tool-lookup";
@@ -12,6 +16,7 @@ const LABELS: Record<SetupToolId, string> = {
   opencode: "OpenCode",
   cursor: "Cursor",
   gemini: "Gemini CLI",
+  omp: "oh-my-pi (OMP)",
   gh: "GitHub CLI",
   git: "git",
   browser: "Browser",
@@ -39,6 +44,8 @@ export function installFix(id: SetupToolId, platform: NodeJS.Platform): SetupCom
       };
     case "gemini":
       return { kind: "install", command: GEMINI_INSTALL_COMMAND, url: "https://geminicli.com" };
+    case "omp":
+      return { kind: "install", command: ompInstallCommand(platform), url: "https://omp.sh" };
     case "gh":
       return {
         kind: "install",

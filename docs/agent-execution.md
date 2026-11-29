@@ -30,6 +30,7 @@ Every agent process gets the runner's environment minus CodeDen's own variables 
 | OpenCode | Its own config and data folders; CodeDen layers `OPENCODE_CONFIG_CONTENT` on top (`opencode/server.ts`) | Its own `auth.json` per connected provider, or provider keys in the environment | Its own database. CodeDen archives each session on create and on resume (`opencode/session.ts`) |
 | Cursor | `~/.cursor` | `agent login`, or `CURSOR_API_KEY` / `CURSOR_AUTH_TOKEN` | Chats are likely listed across workspaces by `agent ls` and `/resume` (#277, unverified) |
 | Gemini CLI | `~/.gemini`; `GEMINI_CLI_HOME` moves it (`gemini/auth.ts`) | `oauth_creds.json` or the system keychain, or `GEMINI_API_KEY` and the other login variables | Per project folder; worktrees are separate folders |
+| oh-my-pi (OMP) | `~/.omp` (`PI_CODING_AGENT_DIR` moves its agent folder) | Its own `omp login` (stored under `~/.omp`), or provider keys in the environment | Its own session store under `~/.omp`; CodeDen resumes with `session/load` |
 
 One-shot jobs (the utility model, image generation through Codex) start Codex threads with `ephemeral: true` (`codex/one-shot.ts`, `image/codex-turn.ts`), so they leave no history.
 

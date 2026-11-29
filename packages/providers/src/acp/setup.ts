@@ -89,6 +89,20 @@ export async function setModel(
 }
 
 /**
+ * Switch a session's reasoning effort through the config option of `category` (the agent's
+ * `effortOption`). Agents without that option are left alone.
+ */
+export async function setEffort(
+  rpc: AcpRpc,
+  sessionId: string,
+  setup: AcpSessionSetup,
+  category: string,
+  effort: string,
+): Promise<AcpSessionSetup> {
+  return (await setOption(rpc, sessionId, setup, category, effort)) ?? setup;
+}
+
+/**
  * `session/set_config_option` on the option of `category`, when the session has one: the agent
  * answers with all its options, since one change can change others. Undefined without one.
  */

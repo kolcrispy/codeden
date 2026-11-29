@@ -10,6 +10,7 @@ describe("provider registry", () => {
       "opencode",
       "cursor",
       "gemini",
+      "omp",
     ]);
     const claude = getProvider("claude");
     const codex = getProvider("codex");
@@ -38,6 +39,26 @@ describe("provider registry", () => {
       steer: false,
       readOnly: true,
       liveAutonomy: true,
+    });
+    const omp = getProvider("omp");
+    expect(omp?.displayName).toBe("oh-my-pi (OMP)");
+    expect(omp?.capabilities()).toMatchObject({
+      resume: true,
+      steer: false,
+      interrupt: true,
+      approvals: true,
+      userQuestions: false,
+      subagents: false,
+      rollback: false,
+      fork: false,
+      images: false,
+      planMode: false,
+      reasoningEffort: true,
+      mcp: true,
+      skills: false,
+      liveAutonomy: true,
+      readOnly: true,
+      compact: false,
     });
     for (const p of listProviders()) {
       ProviderInfo.parse(providerInfo(p));
