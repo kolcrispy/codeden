@@ -242,6 +242,7 @@ describe("oh-my-pi (OMP) session over ACP", () => {
 
   it("applies model and effort changes before the next turn", async () => {
     const { session, reader } = await open([{ stopReason: "end_turn" }]);
+    await reader.until((e) => e.type === "session.updated");
     await session.configure?.({ model: "openai/gpt-5.2", effort: "high" });
     const events = await reader.turn("Next");
     const calls = logged("session/set_config_option").map((m) => m.params);
@@ -249,7 +250,48 @@ describe("oh-my-pi (OMP) session over ACP", () => {
       expect.objectContaining({ configId: "model", value: "openai/gpt-5.2" }),
       expect.objectContaining({ configId: "thinking", value: "high" }),
     ]);
-    expect(events).toContainEqual({ type: "session.updated", model: "openai/gpt-5.2" });
+    // OMP announces the change itself; CodeDen still reports it exactly once.
+    const models = events.flatMap((e) =>
+      e.type === "session.updated" && e.model ? [e.model] : [],
+    );
+    expect(models).toEqual(["openai/gpt-5.2"]);
+  });
+
+  it("reports the fallback model OMP switches to, then the one it reverts to", async () => {
+    const { reader } = await open([
+      { switchModel: "local/llama-3.3-70b" },
+      { switchModel: "anthropic/claude-sonnet-4-5" },
+      { stopReason: "end_turn" },
+    ]);
+    await reader.until((e) => e.type === "session.updated");
+    const events = await reader.turn("Use the fallback");
+    const models = events.flatMap((e) =>
+      e.type === "session.updated" && e.model ? [e.model] : [],
+    );
+    expect(models).toEqual(["local/llama-3.3-70b", "anthropic/claude-sonnet-4-5"]);
+  });
+
+  it("asks the agent for the primary model again after a fallback", async () => {
+    const primary = "openai/gpt-5.2";
+    const { session, reader } = await open(
+      [
+        [{ switchModel: "local/llama-3.3-70b" }, { stopReason: "end_turn" }],
+        [{ stopReason: "end_turn" }],
+      ],
+      { model: primary },
+    );
+    await reader.until((e) => e.type === "session.updated");
+    await reader.turn("Use the fallback");
+    await session.configure?.({ model: primary });
+    const events = await reader.turn("Back to the primary");
+    expect(logged("session/set_config_option").at(-1)?.params).toMatchObject({
+      configId: "model",
+      value: primary,
+    });
+    const models = events.flatMap((e) =>
+      e.type === "session.updated" && e.model ? [e.model] : [],
+    );
+    expect(models).toEqual([primary]);
   });
 
   it("interrupts with session/cancel", async () => {

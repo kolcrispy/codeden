@@ -66,6 +66,10 @@ export class AcpSession implements ProviderSession {
   private startingSend: StartingSend | undefined;
   private interrupted = false;
   private model: string | undefined;
+  /** The model the bar reflects: CodeDen's own change, or the agent's last report. */
+  private reportedModel: string | undefined;
+  /** The model CodeDen is setting right now: the agent's echo of it is not news. */
+  private settingModel: string | undefined;
   private nextModel: string | null | undefined;
   private effort: ReasoningEffort | undefined;
   private nextEffort: ReasoningEffort | null | undefined;
@@ -480,12 +484,15 @@ export class AcpSession implements ProviderSession {
     this.acpSession = opened.sessionId;
     if (!opened.resumed) this.instructions = this.opts.systemPrompt?.trim() || undefined;
     this.setup = opened.setup;
+    this.reportedModel = modelsOf(opened.setup)?.current;
     this.mode = currentMode(opened.setup);
     this.config.onSetup?.(opened.setup, this.info);
     await this.applyMode();
     if (this.model) {
       const setup = this.setup;
-      this.setup = await setModel(rpc, opened.sessionId, setup, this.model).catch(() => setup);
+      this.setup = await this.switchModel(rpc, opened.sessionId, setup, this.model).catch(
+        () => setup,
+      );
     }
     if (this.effort && this.config.spec.effortOption) {
       const setup = this.setup;
@@ -498,6 +505,7 @@ export class AcpSession implements ProviderSession {
       ).catch(() => setup);
     }
     const model = this.model ?? modelsOf(opened.setup)?.current;
+    this.reportedModel = model;
     this.events.push({
       type: "session.updated",
       resumeToken: opened.sessionId,
@@ -529,9 +537,13 @@ export class AcpSession implements ProviderSession {
     this.nextModel = undefined;
     if (nextModel !== undefined) {
       const model = explicitModel(nextModel);
-      if (model && model !== this.model) {
-        this.setup = await setModel(rpc, this.acpSession, this.setup, model);
+      // The agent may have left `this.model` for a fallback: compare with the live model, so
+      // choosing the primary again asks the agent rather than being taken for a no-op.
+      const live = this.reportedModel ?? this.model;
+      if (model && model !== live) {
+        this.setup = await this.switchModel(rpc, this.acpSession, this.setup, model);
         this.model = model;
+        this.reportedModel = model;
         this.events.push({ type: "session.updated", model });
       }
     }
@@ -552,6 +564,21 @@ export class AcpSession implements ProviderSession {
     this.effort = nextEffort;
   }
 
+  /** `setModel`, marking its `config_option_update` echo so `applyChanges` emits once. */
+  private async switchModel(
+    rpc: AcpRpc,
+    sessionId: string,
+    setup: AcpSessionSetup,
+    model: string,
+  ): Promise<AcpSessionSetup> {
+    this.settingModel = model;
+    try {
+      return await setModel(rpc, sessionId, setup, model);
+    } finally {
+      this.settingModel = undefined;
+    }
+  }
+
   private onAgentMode(mode: string): void {
     this.mode = mode;
     const plan = this.config.spec.modes.plan;
@@ -566,6 +593,14 @@ export class AcpSession implements ProviderSession {
     this.setup = { ...this.setup, configOptions: options };
     const mode = currentMode({ configOptions: options });
     if (mode && mode !== this.mode) this.onAgentMode(mode);
+    // The agent can switch models itself (OMP's retry fallback reverts later): the bar follows
+    // the live model, not the one CodeDen asked for. CodeDen's own change already emits.
+    const model = modelsOf({ configOptions: options })?.current;
+    if (model && model !== this.reportedModel) {
+      const echo = model === this.settingModel;
+      this.reportedModel = model;
+      if (!echo) this.events.push({ type: "session.updated", model });
+    }
     this.config.onSetup?.(this.setup, this.info);
   }
 
