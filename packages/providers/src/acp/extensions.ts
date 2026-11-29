@@ -2,6 +2,7 @@ import type { ApprovalBroker } from "../approvals";
 import type { ResolvedCommand } from "../util/exec";
 import type { AcpToolFacts, AcpToolState } from "./items";
 import type { AcpEventMapper, ThreadCtx } from "./mapper";
+import type { AcpPolicy } from "./policy";
 import type {
   AcpElicitationRequest,
   AcpElicitationResult,
@@ -21,6 +22,10 @@ export interface AcpExtensionHost {
   /** The agent's own session id, once `session/new` or `session/load` answered. */
   readonly agentSessionId: string | undefined;
   readonly broker: ApprovalBroker;
+  /** CodeDen's approval policy for the session (§11.2), read live as the level changes. */
+  readonly policy: AcpPolicy;
+  /** The session's MCP server names, for recognising MCP tool calls. */
+  readonly mcpServers: readonly string[];
   /** The thread the call came from: the root's, or a subagent's child thread. */
   readonly mapper: AcpEventMapper;
   /** The session's subagent runs. */
@@ -44,6 +49,8 @@ export function extensionHost(parts: {
   env?: Record<string, string>;
   agentSessionId: string | undefined;
   broker: ApprovalBroker;
+  policy: AcpPolicy;
+  mcpServers: readonly string[];
   mapper: AcpEventMapper;
   subagents: AcpSubagents;
   childSessions: () => boolean;
@@ -55,6 +62,8 @@ export function extensionHost(parts: {
     ...(parts.env ? { env: parts.env } : {}),
     agentSessionId: parts.agentSessionId,
     broker: parts.broker,
+    policy: parts.policy,
+    mcpServers: parts.mcpServers,
     mapper: parts.mapper,
     subagents: parts.subagents,
     get childSessions() {

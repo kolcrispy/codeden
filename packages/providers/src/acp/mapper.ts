@@ -109,6 +109,13 @@ export class AcpEventMapper {
     return this.tools.has(toolCallId) && status !== "completed" && status !== "failed";
   }
 
+  /** The tool calls of this turn that started and haven't finished, in start order. */
+  openTools(): AcpToolState[] {
+    return [...this.tools.values()]
+      .filter((state) => state.status !== "completed" && state.status !== "failed")
+      .map((state) => ({ ...state }));
+  }
+
   /**
    * The item id of a tool call: scoped to its turn, since an agent may reuse a call id in a
    * later turn and item ids are unique per session.

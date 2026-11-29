@@ -7,7 +7,9 @@ import { OMP_AGENT } from "./spec";
 /**
  * CodeDen's approval pin: OMP's per-tool `allow` rules outrank `--approval-mode always-ask`, so
  * the ACP-gated tools are pinned to `prompt`. CodeDen's broker/policy then decides every edit,
- * delete, move and command. Normal sessions keep their context files, skills and MCP servers.
+ * delete, move and command. Ordinary edits prompt through OMP's extension UI instead of the
+ * ACP gate; `extensions.ts` reads that "Allow tool" form as the same ask. Normal sessions keep
+ * their context files, skills and MCP servers.
  */
 export const OMP_APPROVAL_OVERLAY = `# CodeDen: OMP's own allow rules must not bypass CodeDen's approvals.
 tools:

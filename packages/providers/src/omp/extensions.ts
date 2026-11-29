@@ -3,12 +3,12 @@ import type { ItemOf, RuntimeResponse, UserQuestion } from "@codeden/contracts";
 import { elicitationContent, elicitationForm } from "../acp/elicitation";
 import type { AcpExtensionHost, AcpExtensions } from "../acp/extensions";
 import type {
-  AcpElicitationProperty,
   AcpElicitationRequest,
   AcpElicitationResult,
   AcpElicitationSchema,
 } from "../acp/protocol";
 import { shorten } from "../util/text";
+import { answerToolApproval, choicesOf } from "./approval-form";
 import { observeOmpTask } from "./subagents";
 
 /** The title OMP's extension UI gives plan approval's "yes" choice. */
@@ -18,8 +18,9 @@ const PLAN_APPROVAL = /^Approve plan "([^"]+)" and start implementation\?/s;
 /**
  * How CodeDen reads OMP beyond ACP itself:
  * - `elicitation`: OMP's `ask` and form dialogs become CodeDen questions; a single boolean
- *   confirmation becomes an approval, and a plan approval becomes the `plan` action. Refusing,
- *   cancelling or failing to read a form never accepts it.
+ *   confirmation becomes an approval, a plan approval becomes the `plan` action, and OMP's own
+ *   "Allow tool" form is the permission ask `AcpPolicy` decides (see `./approval-form`).
+ *   Refusing, cancelling or failing to read a form never accepts it.
  * - `toolCall`: a `task` call becomes a subagent card and its own child thread; its session
  *   file supplies the transcript after it finishes.
  * - `clientCapabilities`: OMP asks for input only when the client advertises form elicitation.
@@ -37,6 +38,8 @@ async function answerElicitation(
   if (req.mode !== undefined && req.mode !== "form") return { action: "cancel" };
   const plan = planApproval(req, host);
   if (plan) return answerPlan(plan, host);
+  const approval = await answerToolApproval(req, host);
+  if (approval) return approval;
   if (isConfirmation(req.requestedSchema)) return answerConfirmation(req.message, host);
   return answerForm(req, host);
 }
@@ -173,23 +176,4 @@ async function answerForm(
   const content = elicitationContent(parsed.form, response.answers);
   if ("problems" in content) return { action: "decline" };
   return { action: "accept", content: content.content };
-}
-
-/** The option's value and label, from `oneOf` or `enum`. */
-function choicesOf(property: AcpElicitationProperty): { value: string; label: string }[] {
-  if (Array.isArray(property.oneOf)) {
-    return property.oneOf
-      .filter((option) => typeof option.const === "string")
-      .map((option) => ({
-        value: option.const,
-        label: option.title?.trim() || option.const,
-      }));
-  }
-  if (Array.isArray(property.enum)) {
-    return property.enum.map((value, index) => ({
-      value,
-      label: property.enumNames?.[index]?.trim() || value,
-    }));
-  }
-  return [];
 }

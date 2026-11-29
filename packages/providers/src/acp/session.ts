@@ -611,6 +611,8 @@ export class AcpSession implements ProviderSession {
       ...(this.opts.env ? { env: this.opts.env } : {}),
       agentSessionId: acpSessionId ?? this.acpSession,
       broker: this.broker,
+      policy: this.policy,
+      mcpServers: this.mcpServers,
       mapper: this.mapperOf(acpSessionId) ?? this.mapper,
       subagents: this.subagents,
       childSessions: () => agentCan(this.info, "subagents"),

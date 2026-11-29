@@ -1,0 +1,199 @@
+import path from "node:path";
+import type { ItemOf } from "@codeden/contracts";
+import { describe, expect, it } from "vitest";
+import { completedOf, fakeOmpSession } from "./support/fake-omp";
+
+const omp = fakeOmpSession();
+const { open, logged } = omp;
+
+const toolCall = (toolCallId: string, name: string, kind: string, rawInput: unknown) => ({
+  update: {
+    sessionUpdate: "tool_call",
+    toolCallId,
+    name,
+    kind,
+    status: "in_progress",
+    rawInput,
+  },
+});
+
+const approvalForm = (
+  tool: string,
+  details: readonly string[],
+  choices: readonly string[] = ["Approve", "Deny"],
+): Record<string, unknown> => ({
+  request: "elicitation/create",
+  params: {
+    mode: "form",
+    message: [`Allow tool: ${tool}`, ...details].join("\n"),
+    requestedSchema: {
+      type: "object",
+      properties: { value: { type: "string", enum: choices } },
+      required: ["value"],
+    },
+  },
+});
+
+const answer = () => logged("answer:elicitation/create").at(-1)?.params;
+
+describe("oh-my-pi (OMP) tool approval forms", () => {
+  it.each(["full", "auto"] as const)(
+    "allows an in-worktree edit at %s without opening an inbox item",
+    async (autonomy) => {
+      const file = path.join(omp.dir, "src", "app.ts");
+      const { reader } = await open(
+        [
+          // The hashline edit payload names its file only in the approval prompt.
+          toolCall("edit1", "edit", "edit", { input: `[${file}#ABCD]\nreplace` }),
+          approvalForm(
+            "edit",
+            [`File: ${file}`],
+            ["Approve File", "Always Approve File", "Approve Once", "Deny"],
+          ),
+          { stopReason: "end_turn" },
+        ],
+        { autonomy },
+      );
+      reader.answer = () => {
+        throw new Error(`${autonomy} must not ask for an in-worktree edit`);
+      };
+      const events = await reader.turn("Edit it");
+      expect(answer()).toEqual({ action: "accept", content: { value: "Approve Once" } });
+      expect(completedOf(events, "approval_request")).toMatchObject([
+        {
+          action: "file_change",
+          status: "completed",
+          decision: "allow_once",
+          decidedBy: "policy",
+        },
+      ]);
+    },
+  );
+
+  it("asks for an in-worktree edit at Supervised", async () => {
+    const file = path.join(omp.dir, "src", "app.ts");
+    const { reader } = await open(
+      [
+        toolCall("edit1", "edit", "edit", { path: file }),
+        approvalForm("edit", [`File: ${file}`]),
+        { stopReason: "end_turn" },
+      ],
+      { autonomy: "supervised" },
+    );
+    const asked: ItemOf<"approval_request">[] = [];
+    reader.answer = (item) => {
+      if (item.kind !== "approval_request") return undefined;
+      asked.push(item);
+      return { kind: "approval", decision: "allow_once" };
+    };
+    await reader.turn("Edit it");
+    expect(asked).toMatchObject([{ action: "file_change", title: `Edit ${file}`, paths: [file] }]);
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+  });
+
+  it("allows an in-worktree write at Full without reading its content as targets", async () => {
+    const file = path.join(omp.dir, "src", "new.ts");
+    const outside = path.join(path.parse(omp.dir).root, "codeden-outside-write.ts");
+    const { reader } = await open(
+      [
+        toolCall("write1", "write", "edit", {}),
+        approvalForm("write", [`Path: ${file}`, "Content:", `File: ${outside}`, "export {};"]),
+        { stopReason: "end_turn" },
+      ],
+      { autonomy: "full" },
+    );
+    reader.answer = () => {
+      throw new Error("Full must not ask for an in-worktree write");
+    };
+    const events = await reader.turn("Write it");
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+    expect(completedOf(events, "approval_request")).toMatchObject([
+      { action: "file_change", status: "completed", decidedBy: "policy" },
+    ]);
+  });
+
+  it("still asks at Full when the edit is outside the worktree", async () => {
+    const outside = path.join(path.parse(omp.dir).root, "codeden-outside-edit.ts");
+    const { reader } = await open(
+      [
+        toolCall("edit1", "edit", "edit", { paths: [outside] }),
+        approvalForm("edit", [`File: ${outside}`]),
+        { stopReason: "end_turn" },
+      ],
+      { autonomy: "full" },
+    );
+    const asked: ItemOf<"approval_request">[] = [];
+    reader.answer = (item) => {
+      if (item.kind !== "approval_request") return undefined;
+      asked.push(item);
+      return { kind: "approval", decision: "allow_once" };
+    };
+    await reader.turn("Edit it");
+    expect(asked).toMatchObject([{ action: "outside_worktree", paths: [outside] }]);
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+  });
+
+  it("refuses the form in read-only and in plan mode without asking", async () => {
+    const file = path.join(omp.dir, "src", "app.ts");
+    for (const options of [
+      { autonomy: "read_only" as const },
+      { autonomy: "full" as const, planMode: true },
+    ]) {
+      const { reader } = await open(
+        [
+          toolCall("edit1", "edit", "edit", { path: file }),
+          approvalForm("edit", [`File: ${file}`]),
+          { stopReason: "end_turn" },
+        ],
+        options,
+      );
+      reader.answer = () => {
+        throw new Error("read-only and plan mode never ask");
+      };
+      const events = await reader.turn("Edit it");
+      expect(answer()).toEqual({ action: "accept", content: { value: "Deny" } });
+      expect(completedOf(events, "approval_request")).toMatchObject([
+        { status: "declined", decision: "deny", decidedBy: "policy" },
+      ]);
+    }
+  });
+
+  it("leaves a target OMP rewrites to the question path", async () => {
+    const { reader } = await open(
+      [
+        toolCall("edit1", "edit", "edit", { path: "~/notes.md" }),
+        approvalForm("edit", ["File: ~/notes.md"]),
+        { stopReason: "end_turn" },
+      ],
+      { autonomy: "full" },
+    );
+    const asked: string[] = [];
+    reader.answer = (item) => {
+      asked.push(item.kind);
+      return { kind: "approval", decision: "deny" };
+    };
+    await reader.turn("Edit it");
+    expect(asked).toEqual(["user_question"]);
+    expect(answer()).toEqual({ action: "decline" });
+  });
+
+  it("asks when a multiline command's form cannot be read in full", async () => {
+    const command = "echo safe\nrm -rf C:\\outside";
+    const { reader } = await open(
+      [
+        toolCall("sh1", "bash", "execute", { command }),
+        approvalForm("bash", ['Command: "', "  echo safe", "  rm -rf C:\\outside", '"']),
+        { stopReason: "end_turn" },
+      ],
+      { autonomy: "full" },
+    );
+    const asked: string[] = [];
+    reader.answer = (item) => {
+      asked.push(item.kind);
+      return { kind: "approval", decision: "deny" };
+    };
+    await reader.turn("Run it");
+    expect(asked).toEqual(["user_question"]);
+    expect(answer()).toEqual({ action: "decline" });
+  });
+});

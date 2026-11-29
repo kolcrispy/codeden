@@ -45,7 +45,7 @@ export async function answerPermission(
       deps.broker.record(ctx, {
         ...item,
         status: "completed",
-        reason: `Allowed by the ${levelName(deps.policy.level)} permission level`,
+        reason: `Allowed by the ${permissionLevelName(deps.policy.level)} permission level`,
         decision: "allow_once",
         decidedBy: "policy",
       });
@@ -95,7 +95,8 @@ function isTrustedCall(call: AcpToolState, deps: AcpApprovalDeps): boolean {
   return mcp !== undefined && deps.trustedServers.includes(mcp.server);
 }
 
-function levelName(level: string): string {
+/** The level's name as the transcript shows it. */
+export function permissionLevelName(level: string): string {
   return level === "full" ? "Full" : level === "supervised" ? "Supervised" : "Auto";
 }
 
