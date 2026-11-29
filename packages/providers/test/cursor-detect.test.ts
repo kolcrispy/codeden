@@ -167,7 +167,6 @@ describe("Cursor logins are never started in the background", () => {
           .map((line) => (JSON.parse(line) as { method: string }).method)
       : [];
 
-  // Six ACP processes in a row; give a busy machine more than Vitest's 5 s default.
   it("never sends `authenticate` from detection or model refreshes, however often they run", async () => {
     const log = join(mkdtempSync(join(tmpdir(), "codeden-cursor-probe-")), "acp.log");
     process.env.FAKE_ACP_LOG = log;
@@ -181,7 +180,7 @@ describe("Cursor logins are never started in the background", () => {
     expect(methods).not.toContain("authenticate");
     // Signed in: the models still come from the CLI's own list.
     expect(adapter.models().map((m) => m.id)).toContain("gpt-5");
-  }, 15_000);
+  });
 
   it("reports a login that `agent status` calls signed in but the CLI can't use", async () => {
     process.env.FAKE_ACP_LIST_MODELS = "auth";

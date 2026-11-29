@@ -18,11 +18,6 @@ import type { AcpContentBlock, AcpToolCall, AcpToolContent } from "./protocol";
 export interface AcpToolFacts {
   mcp?: { server: string; tool: string };
   cwd?: string;
-  /**
-   * The extension shows this call as its own item (a subagent card, say): the generic
-   * `tool_call` item is not emitted, but the call is still judged and tracked.
-   */
-  hidden?: boolean;
 }
 
 /** What is known about one tool call: the merged `tool_call` and `tool_call_update`s. */
@@ -39,7 +34,6 @@ export interface AcpToolState extends AcpToolCall, AcpToolFacts {
 export function addFacts(state: AcpToolState, facts: AcpToolFacts | undefined): void {
   if (facts?.mcp?.server && facts.mcp.tool) state.mcp = { ...facts.mcp };
   if (facts?.cwd) state.cwd = facts.cwd;
-  if (facts?.hidden) state.hidden = true;
 }
 
 /** Context for mapping: the worktree (relative paths resolve against it) and MCP server names. */
@@ -50,7 +44,7 @@ export interface AcpToolContext {
 
 /** Merge a `tool_call_update` into what is known: given fields replace, `null` clears. */
 export function mergeToolCall(state: AcpToolState, patch: AcpToolCall & { name?: unknown }) {
-  for (const key of ["title", "kind", "status", "content", "locations", "_meta"] as const) {
+  for (const key of ["title", "kind", "status", "content", "locations"] as const) {
     if (patch[key] !== undefined) (state as unknown as Record<string, unknown>)[key] = patch[key];
   }
   if (patch.rawInput !== undefined) state.rawInput = patch.rawInput;

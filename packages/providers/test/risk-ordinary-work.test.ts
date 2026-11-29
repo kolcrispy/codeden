@@ -121,7 +121,7 @@ describe("ordinary work in a worktree under CodeDen's home asks at no level (#66
         }
       }
     }
-  }, 15_000);
+  });
 
   it("Claude: Bash, Edit and Write, on POSIX", () => {
     for (const level of LEVELS) {

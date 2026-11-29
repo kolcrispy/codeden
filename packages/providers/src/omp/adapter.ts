@@ -33,29 +33,26 @@ export { OMP_PROVIDER_ID };
 /**
  * Honest flags (Principle 5). Approvals and the read-only level go through OMP's permission
  * requests, decided by CodeDen's policy for every call, so autonomy changes apply live. Images
- * follow `initialize`; MCP is true once OMP reports HTTP support. Questions, plan mode,
- * compaction, steering and subagent cards are native OMP ACP extensions (form elicitation,
- * `session/set_mode plan`, `/compact`, `_session/steering`, the `task` tool); the adapter keeps
- * their policy and rendering on CodeDen's side. Fork, rollback, skills and a utility model stay
- * off.
+ * follow `initialize`; MCP is true once OMP reports HTTP support. Plan mode, questions, steering,
+ * subagents, compaction, fork, rollback and skills stay off until the follow-up wires them up.
  */
 const BASE_CAPABILITIES: ProviderCapabilities = {
   resume: true,
-  steer: true,
+  steer: false,
   interrupt: true,
   approvals: true,
-  userQuestions: true,
-  subagents: true,
+  userQuestions: false,
+  subagents: false,
   rollback: false,
   fork: false,
   images: false,
-  planMode: true,
+  planMode: false,
   reasoningEffort: true,
   mcp: true,
   skills: false,
   liveAutonomy: true,
   readOnly: true,
-  compact: true,
+  compact: false,
 };
 
 export interface OmpAdapterOptions {
