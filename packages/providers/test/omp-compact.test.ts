@@ -26,10 +26,10 @@ describe("oh-my-pi (OMP) compaction", () => {
     ]);
     expect(session.compact).toBeTypeOf("function");
     await session.compact?.();
+    await reader.until(isTurnEnd);
     expect(omp.logged("session/prompt")[0]?.params.prompt).toEqual([
       { type: "text", text: "/compact" },
     ]);
-    await reader.until(isTurnEnd);
     const [compacting, compacted] = notices(reader.all);
     expect(compacting).toMatchObject({ code: "compacting" });
     expect(compacted).toMatchObject({ id: compacting?.id, code: "context_compacted" });
