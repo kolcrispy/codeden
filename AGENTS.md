@@ -53,6 +53,7 @@ Node 24+ and pnpm 10 (`corepack enable`).
 - **Contracts first.** Any new message, event, entity or setting is added to `packages/contracts` (with JSDoc and a round-trip test) before it is used. Validate at boundaries with the shared schemas.
 - **Plain TypeScript**, strict, ESM. **No Effect**, no clever abstractions; mainstream patterns that other agents can follow.
 - **Small modules:** keep files under ~400 lines; split by concern.
+- **Comments explain why, not how.** Add one only when the code cannot explain itself; don't narrate what the code already says.
 - **Honest capabilities:** UI and orchestration read `ProviderCapabilities`, never branch on a provider id.
 - **Heavy UI code loads on demand.** Pages are lazy routes, and the terminal, diff viewer and code editor come from `apps/web/src/components/on-demand.tsx`; never import those libraries statically from anything the web app's entry reaches. `apps/web/test/entry-chunk.test.ts` checks it. See `apps/web/README.md`.
 - **Events are append-only.** Projections are written in the same transaction as their event (`apps/server/src/events/`), so they can be rebuilt from the log.
