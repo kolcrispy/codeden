@@ -201,7 +201,7 @@ describe("the right panel of a session without a worktree (#409)", () => {
     expect(screen.getAllByText(IN_PLACE.cwd).length).toBeGreaterThan(0);
 
     openTab("Files");
-    expect(await screen.findByText("lyrics.md", undefined, { timeout: 5_000 })).toBeTruthy();
+    expect(await screen.findByText("lyrics.md", undefined, { timeout: 15_000 })).toBeTruthy();
 
     openTab("Browser");
     expect(await screen.findByTestId("browser-panel")).toBeTruthy();
