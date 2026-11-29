@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { ExecutableLookup } from "@codeden/providers";
+import { type ExecutableLookup, ompInstallCommand } from "@codeden/providers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Exec, ExecResult } from "../src/services/exec";
 import {
@@ -382,6 +382,34 @@ describe("SetupService", () => {
     expect(missing.check?.fix?.command).toBe("npm install -g @google/gemini-cli");
   });
 
+  it("checks oh-my-pi (OMP): its version and install/upgrade fixes, without reading its login", async () => {
+    const run = async (extra: Record<string, Partial<ExecResult>>) => {
+      const status = await service({ ...extra }).status();
+      return { status, check: status.checks.find((c) => c.id === "omp") };
+    };
+    const current = await run({ "omp --version": { stdout: "18.12.6" } });
+    expect(current.check).toMatchObject({
+      label: "oh-my-pi (OMP)",
+      state: "ok",
+      installed: true,
+      version: "18.12.6",
+      loggedIn: null,
+    });
+    expect(current.check?.fix).toBeNull();
+    // OMP's login can't be read from CodeDen, so a supported install makes setup ready.
+    expect(current.status.ready).toBe(true);
+
+    const old = await run({ "omp --version": { stdout: "18.12.5" } });
+    expect(old.check).toMatchObject({ state: "missing", installed: true, version: "18.12.5" });
+    expect(old.check?.message).toBe("oh-my-pi (OMP) 18.12.5 is too old (needs 18.12.6+)");
+    expect(old.check?.fix).toEqual({ kind: "upgrade", command: "omp update" });
+    expect(old.status.ready).toBe(false);
+
+    const missing = await run({});
+    expect(missing.check).toMatchObject({ state: "missing", installed: false });
+    expect(missing.check?.fix?.command).toBe(ompInstallCommand("linux"));
+  });
+
   it("persists completion in settings and hands out login commands", () => {
     const setup = service({});
     setup.complete();
@@ -394,6 +422,11 @@ describe("SetupService", () => {
       tool: "opencode",
       command: "opencode auth login",
       args: ["auth", "login"],
+    });
+    expect(setup.loginCommand("omp")).toEqual({
+      tool: "omp",
+      command: "omp login",
+      args: ["login"],
     });
   });
 });

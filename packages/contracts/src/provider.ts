@@ -296,6 +296,12 @@ export const SessionOptions = z.object({
    */
   readOnly: z.boolean().optional(),
   /**
+   * Nobody is expected to answer this session's approvals: it is a factory or automation
+   * session. A provider may then turn off project-supplied extensions and MCP servers, so
+   * project code cannot act outside CodeDen's gate. Normal user sessions leave it unset.
+   */
+  unattended: z.boolean().optional(),
+  /**
    * CodeDen's data directory (§6). Touching its credential files (`CODEDEN_CREDENTIAL_FILES`)
    * asks at every level and is refused for read-only sessions (§11.2, §15); `$CODEDEN_HOME` in
    * the agent's commands resolves to it.

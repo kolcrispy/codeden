@@ -8,6 +8,7 @@ import { claudeEnv } from "../src/claude/options";
 import { startAppServer } from "../src/codex/process";
 import { CURSOR_AGENT } from "../src/cursor/adapter";
 import { GEMINI_AGENT } from "../src/gemini/adapter";
+import { OMP_AGENT } from "../src/omp/spec";
 import { openCodeServerEnv } from "../src/opencode/server";
 import { builtinProviders } from "../src/registry";
 import { agentEnv } from "../src/util/agent-env";
@@ -114,6 +115,7 @@ const SPAWN_ENV: Record<string, () => Env | Promise<Env>> = {
   opencode: () => openCodeServerEnv(process.env, SESSION_EXTRAS, "pw", {}),
   cursor: () => acpAgentEnv(CURSOR_AGENT),
   gemini: () => acpAgentEnv(GEMINI_AGENT),
+  omp: () => acpAgentEnv(OMP_AGENT),
 };
 
 describe("agent session environment", () => {

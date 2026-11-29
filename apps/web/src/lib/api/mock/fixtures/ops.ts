@@ -367,6 +367,12 @@ export const setupChecks: SetupCheck[] = [
     message: "Signed in",
   }),
   check({
+    id: "omp",
+    label: "oh-my-pi (OMP)",
+    version: "18.12.6",
+    message: "Installed; OMP uses its own login (`omp login`) when a session needs one",
+  }),
+  check({
     id: "gh",
     label: "GitHub CLI",
     loggedIn: true,

@@ -52,6 +52,7 @@ const ORDER: SetupToolId[] = [
   "opencode",
   "cursor",
   "gemini",
+  "omp",
   "gh",
   "git",
   "browser",
@@ -64,6 +65,7 @@ export const PROVIDER_CHECKS: readonly SetupToolId[] = [
   "opencode",
   "cursor",
   "gemini",
+  "omp",
 ];
 
 /**
@@ -151,8 +153,13 @@ export class SetupService {
     const status: SetupStatus = {
       checkedAt: new Date(this.now()).toISOString(),
       setupCompleted: this.deps.settings.get().setup.completed,
+      // OMP keeps its login where CodeDen doesn't read it; a supported install is the best
+      // readiness signal available, and a signed-out OMP reports `auth` on its first session.
       ready: checks.some(
-        (c) => PROVIDER_CHECKS.includes(c.id) && c.installed && c.loggedIn === true,
+        (c) =>
+          PROVIDER_CHECKS.includes(c.id) &&
+          c.installed &&
+          (c.loggedIn === true || (c.loggedIn === null && c.state === "ok")),
       ),
       checks,
       warnings,

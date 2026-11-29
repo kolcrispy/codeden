@@ -110,6 +110,14 @@ export interface AcpAgentSpec {
   authGuard?: (exe: ResolvedCommand) => Promise<string | undefined>;
   /** Its mode ids: full tools, planning, and read-only (when it has them). */
   modes: { agent: string; plan?: string; readOnly?: string };
+  /**
+   * The session config option's category for reasoning effort (`thought_level` for agents that
+   * expose thinking levels). Absent: the agent has no effort setting, and `configure` never
+   * changes one.
+   */
+  effortOption?: string;
+  /** The value `effort: null` (provider default) maps to, when the agent has one. */
+  effortDefault?: string;
   extensions?: AcpExtensions;
   /**
    * The warning for the agent's own allow-list in the worktree, if it has one with rules: what

@@ -242,9 +242,40 @@ describe("api schemas", () => {
     ).toEqual({ tool: "gemini", command: "gemini", args: [] });
   });
 
+  it("round-trips oh-my-pi's setup check and sign-in command", () => {
+    expect(SetupToolId.options).toContain("omp");
+    const check = roundTrip(SetupCheck, {
+      id: "omp",
+      label: "oh-my-pi (OMP)",
+      state: "ok",
+      installed: true,
+      version: "18.12.6",
+      executablePath: "/home/me/.local/bin/omp",
+      loggedIn: null,
+      authMethod: null,
+      account: null,
+      loginExpiresAt: null,
+      message: "Installed; OMP uses its own login (`omp login`) when a session needs one",
+      fix: null,
+      durationMs: 120,
+    });
+    expect(check.id).toBe("omp");
+    expect(
+      roundTrip(LoginCommandResponse, { tool: "omp", command: "omp", args: ["login"] }),
+    ).toEqual({ tool: "omp", command: "omp", args: ["login"] });
+  });
+
   it("round-trips OpenCode's setup check, sign-in command and provider info", () => {
     expect(SetupToolId.options).toContain("opencode");
-    expect(LoginToolId.options).toEqual(["claude", "codex", "opencode", "cursor", "gemini", "gh"]);
+    expect(LoginToolId.options).toEqual([
+      "claude",
+      "codex",
+      "opencode",
+      "cursor",
+      "gemini",
+      "omp",
+      "gh",
+    ]);
     const check = roundTrip(SetupCheck, {
       id: "opencode",
       label: "OpenCode",
