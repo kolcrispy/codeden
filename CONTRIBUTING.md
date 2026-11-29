@@ -73,6 +73,7 @@ Before you push: **`pnpm typecheck && pnpm lint && pnpm test`** must pass. CI ru
 - **Contracts first.** Any new message, event, entity or setting goes into `packages/contracts` (with JSDoc and a round-trip test) before it is used. Validate at boundaries with the shared schemas.
 - **Plain TypeScript**, strict, ESM. No Effect and no clever abstractions.
 - **Small modules.** Keep files under roughly 400 lines; split by concern.
+- **Comments explain why, not how.** Add one only when the code cannot explain itself; don't narrate what the code already says.
 - **Honest capabilities.** UI and orchestration read `ProviderCapabilities`; never branch on a provider id.
 - **Events are append-only.** Projections are written in the same transaction as their event (`apps/server/src/events/`), so they can be rebuilt from the log.
 - **Security.** Server and runner bind 127.0.0.1 only; every request needs the install token; never log or persist tokens, and never write them into transcripts.
