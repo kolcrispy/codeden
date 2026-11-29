@@ -16,18 +16,20 @@ import { answerPermission } from "./approvals";
 import { acpMcpServers, agentCan, modelsOf, skippedNotice } from "./config";
 import { exitedOutcome, failedPrompt, stopNotice, stopOutcome } from "./errors";
 import { type AcpExtensionHost, type AcpSessionConfig, extensionHost } from "./extensions";
-import { promptBlocks, withInstructions } from "./items";
+import { blockText, promptBlocks, withInstructions } from "./items";
 import { AcpEventMapper } from "./mapper";
 import { type AcpPolicy, policyFor, trustedServers } from "./policy";
 import { startAgent } from "./process";
 import type {
   AcpConfigOption,
+  AcpElicitationRequest,
   AcpIncoming,
   AcpInitializeResult,
   AcpPermissionRequest,
   AcpPromptResult,
   AcpSessionNotification,
   AcpSessionSetup,
+  AcpSteeringResult,
 } from "./protocol";
 import { type AcpRpc, AcpRpcError, METHOD_NOT_FOUND } from "./rpc";
 import { currentMode, openOrLoad, setEffort, setMode, setModel } from "./setup";
@@ -43,6 +45,10 @@ import { AcpSubagents } from "./subagents";
  */
 export class AcpSession implements ProviderSession {
   readonly events = new AsyncQueue<AgentEvent>();
+  /** Advertised only by agents whose spec names the shared `_session/steering` method. */
+  readonly steer?: (input: UserInput) => Promise<void>;
+  /** Advertised only by agents whose spec names a compact command. */
+  readonly compact?: () => Promise<void>;
   private readonly mapper: AcpEventMapper;
   private readonly subagents: AcpSubagents;
   private readonly broker: ApprovalBroker;
@@ -66,6 +72,12 @@ export class AcpSession implements ProviderSession {
   private instructions: string | undefined;
   private mode: string | undefined;
   private planning: boolean;
+  /** The manual compaction turn, while one runs. */
+  private compacting: Compacting | undefined;
+  /** The "compacting" notice of an automatic compaction in the running turn. */
+  private autoCompacting: string | undefined;
+  /** Steers OMP answered `promptRequired` for: they run as the next normal turn. */
+  private pendingSteers: UserInput[] = [];
   /** Warnings for the next turn's transcript (a notice needs a turn to sit in). */
   private notices: Array<{ message: string; code: string }> = [];
 
@@ -81,6 +93,7 @@ export class AcpSession implements ProviderSession {
         event.threadId === this.mapper.threadId
       ) {
         this.turnPending = false;
+        if (this.compacting?.turnId === event.turnId) this.compacting = undefined;
       }
       this.events.push(event);
     };
@@ -97,7 +110,9 @@ export class AcpSession implements ProviderSession {
       onConfigOptions: (options) => this.onConfigOptions(options),
       beforeEnd: (ok) => this.subagents.endAll(ok),
       onToolDone: (state) => this.subagents.toolDone(this.mapper, state),
-      ...(ext?.toolCall ? { describeTool: (call) => ext.toolCall?.(call) } : {}),
+      ...(ext?.toolCall
+        ? { describeTool: (call) => ext.toolCall?.(call, this.host(undefined)) }
+        : {}),
     });
     this.broker = new ApprovalBroker(emit);
     this.policy = policyFor(opts);
@@ -106,6 +121,8 @@ export class AcpSession implements ProviderSession {
     this.model = explicitModel(opts.model);
     this.effort = opts.effort;
     this.acpSession = opts.resumeToken;
+    if (config.spec.steering) this.steer = (input) => this.steerTurn(input);
+    if (config.spec.compact) this.compact = () => this.compactNow();
   }
 
   /** Start the agent and open (or resume) its session. */
@@ -180,6 +197,7 @@ export class AcpSession implements ProviderSession {
    * still starting the agent ends at once, and its prompt is never sent.
    */
   async interrupt(): Promise<void> {
+    this.pendingSteers = [];
     const turnId = this.mapper.currentTurnId;
     if (!turnId) {
       this.stopStartingSend();
@@ -193,6 +211,137 @@ export class AcpSession implements ProviderSession {
     }, this.config.interruptTimeoutMs ?? 10_000).unref();
   }
 
+  /**
+   * Inject input into the running turn through the agent's `_session/steering` extension. When
+   * no turn runs it starts a normal one. An agent that answers `promptRequired` (the turn ended
+   * while the message was on its way) gets it as the next normal turn instead.
+   */
+  private async steerTurn(input: UserInput): Promise<void> {
+    if (this.closed) throw new ProviderSessionError("closed", "Session is closed");
+    const steering = this.config.spec.steering;
+    if (!steering || this.info._meta?.steering?.supported === false)
+      throw new ProviderSessionError("unsupported", `${this.config.spec.label} cannot steer turns`);
+    if (!this.mapper.currentTurnId) {
+      if (this.turnPending) {
+        throw new ProviderSessionError(
+          "no_turn",
+          "The turn is still starting; send the message instead",
+        );
+      }
+      await this.send(input);
+      return;
+    }
+    const rpc = await this.ensureAgent();
+    // OMP also routes `_meta.steering.queue: "followUp"` to its own next-turn queue; CodeDen's
+    // outbox already orders messages after a turn, so a steer here is for the running turn.
+    const result = await rpc.request<AcpSteeringResult>(steering.method, {
+      sessionId: this.acpSession,
+      prompt: promptBlocks(
+        withInstructions(input, this.instructions),
+        agentCan(this.info, "images"),
+      ),
+      _meta: { steering: { queue: "steering" } },
+    });
+    if (result?.outcome === "injected") {
+      this.mapper.userMessage(input);
+      return;
+    }
+    if (result?.outcome === "promptRequired") {
+      this.pendingSteers.push(input);
+      return;
+    }
+    throw new ProviderSessionError(
+      "steer_failed",
+      result?.reason?.trim() || `${this.config.spec.label} did not accept the message`,
+      "transient",
+    );
+  }
+
+  /**
+   * Compact now: the agent's `/compact` command as a turn of its own, with no user message.
+   * Its compaction notifications and its command output give the notices and the context left.
+   */
+  private async compactNow(): Promise<void> {
+    if (this.closed) throw new ProviderSessionError("closed", "Session is closed");
+    if (this.turnPending || this.mapper.currentTurnId) {
+      throw new ProviderSessionError("turn_running", "A turn is already running");
+    }
+    const compact = this.config.spec.compact;
+    if (!compact) {
+      throw new ProviderSessionError("unsupported", `${this.config.spec.label} cannot compact`);
+    }
+    this.turnPending = true;
+    const turnId = `turn-${randomUUID()}`;
+    const noticeId = `compacting-${turnId}`;
+    this.compacting = { turnId, noticeId, output: [] };
+    try {
+      const rpc = await this.ensureAgent();
+      await this.applyChanges(rpc);
+      this.mapper.beginTurn(turnId);
+      this.mapper.emitItem(compactingNotice(noticeId));
+      void this.runCompaction(rpc, turnId, compact.command);
+    } catch (error) {
+      if (this.compacting?.turnId === turnId) this.compacting = undefined;
+      this.turnPending = false;
+      throw error;
+    }
+  }
+
+  private async runCompaction(rpc: AcpRpc, turnId: string, command: string): Promise<void> {
+    try {
+      const result = await rpc.request<AcpPromptResult>("session/prompt", {
+        sessionId: this.acpSession,
+        prompt: [{ type: "text", text: command }],
+      });
+      if (this.mapper.currentTurnId !== turnId) return;
+      this.mapper.promptUsage(result?.usage);
+      this.finishCompaction(turnId, result?.stopReason);
+    } catch (error) {
+      if (this.mapper.currentTurnId !== turnId) return;
+      const message = error instanceof Error ? error.message : String(error);
+      this.finishCompaction(turnId, undefined, message);
+    }
+  }
+
+  private finishCompaction(turnId: string, stopReason?: string, failure?: string): void {
+    const state = this.compacting;
+    if (!state || state.turnId !== turnId) return;
+    const outcome = compactionOutcome(state, failure);
+    if (outcome.type === "skipped") {
+      this.mapper.emitItem({
+        ...skippedCompactionNotice(state.noticeId),
+        message: outcome.message,
+      });
+      this.mapper.endTurn({ type: "completed", stopReason: "end_turn" });
+    } else if (outcome.type === "failed") {
+      this.mapper.emitItem({
+        id: state.noticeId,
+        kind: "notice",
+        status: "completed",
+        level: "warning",
+        code: "compact_failed",
+        message: outcome.message,
+      });
+      this.mapper.endTurn({ type: "failed", code: "compact_failed", message: outcome.message });
+    } else {
+      if (outcome.tokensAfter !== undefined) this.mapper.setContextTokens(outcome.tokensAfter);
+      this.mapper.emitItem({
+        id: state.noticeId,
+        kind: "notice",
+        status: "completed",
+        level: "info",
+        code: "context_compacted",
+        message: "Context compacted",
+      });
+      this.mapper.endTurn(
+        stopReason === "cancelled"
+          ? { type: "interrupted", reason: "user" }
+          : { type: "completed", stopReason: stopReason ?? "end_turn" },
+      );
+    }
+    this.compacting = undefined;
+  }
+
   async respond(requestId: string, response: RuntimeResponse): Promise<void> {
     this.broker.respond(requestId, response);
   }
@@ -200,6 +349,8 @@ export class AcpSession implements ProviderSession {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.pendingSteers = [];
+    this.compacting = undefined;
     this.broker.cancelAll();
     this.mapper.endTurn({ type: "interrupted" });
     this.events.close();
@@ -243,7 +394,16 @@ export class AcpSession implements ProviderSession {
       this.mapper.endTurn(
         this.interrupted ? { type: "interrupted" } : failedPrompt(error, this.config.spec.label),
       );
+    } finally {
+      this.flushSteers();
     }
+  }
+
+  /** A steer OMP refused because the turn ended runs as the next normal turn. */
+  private flushSteers(): void {
+    if (this.closed || this.turnPending || this.mapper.currentTurnId) return;
+    const next = this.pendingSteers.shift();
+    if (next) void this.send(next).catch(() => undefined);
   }
 
   private ensureAgent(): Promise<AcpRpc> {
@@ -356,7 +516,7 @@ export class AcpSession implements ProviderSession {
           : modes.agent;
     const rpc = this.rpc;
     if (!rpc || !this.acpSession || want === this.mode) return;
-    const next = await setMode(rpc, this.acpSession, this.setup, want);
+    const next = await setMode(rpc, this.acpSession, this.setup, want, this.config.spec.modeSet);
     if (!next) return;
     this.setup = next;
     this.mode = want;
@@ -413,6 +573,8 @@ export class AcpSession implements ProviderSession {
   private host(acpSessionId: string | undefined): AcpExtensionHost {
     return extensionHost({
       cwd: this.opts.cwd,
+      ...(this.opts.env ? { env: this.opts.env } : {}),
+      agentSessionId: acpSessionId ?? this.acpSession,
       broker: this.broker,
       mapper: this.mapperOf(acpSessionId) ?? this.mapper,
       subagents: this.subagents,
@@ -442,15 +604,87 @@ export class AcpSession implements ProviderSession {
    * child session's. Updates of sessions CodeDen doesn't know are dropped.
    */
   private onNotification(message: AcpIncoming): void {
+    const compact = this.config.spec.compact;
+    if (compact && message.method === compact.startNotification) {
+      this.onCompaction("start", message.params);
+      return;
+    }
+    if (compact && message.method === compact.endNotification) {
+      this.onCompaction("end", message.params);
+      return;
+    }
     if (message.method === "session/update") {
       const params = message.params as AcpSessionNotification | undefined;
       const mapper = params?.sessionId ? this.mapperOf(params.sessionId) : undefined;
       if (!params?.update || !mapper) return;
+      // `/compact` reports itself in the conversation; CodeDen turns its output into notices
+      // instead of an assistant message, and takes its token count for the context left.
+      const compacting = this.compacting;
+      if (
+        mapper === this.mapper &&
+        compacting &&
+        compacting.turnId === this.mapper.currentTurnId &&
+        params.update.sessionUpdate === "agent_message_chunk"
+      ) {
+        const text = blockText((params.update as { content?: never }).content);
+        if (text) compacting.output.push(text);
+        return;
+      }
       if (!this.subagents.handle(params.update, mapper)) mapper.handle(params.update);
       return;
     }
     const host = this.host(sessionIdOf(message.params));
     this.config.spec.extensions?.notification?.(message.method, message.params, host);
+  }
+
+  /**
+   * A compaction's progress. During a manual compaction the turn's own output decides the
+   * outcome; otherwise (the agent compacting itself) the notice goes into the running turn.
+   */
+  private onCompaction(kind: "start" | "end", params: unknown): void {
+    const event = (params ?? {}) as Record<string, unknown>;
+    const manual = this.compacting;
+    if (manual && manual.turnId === this.mapper.currentTurnId) {
+      if (kind === "end") {
+        if (event.skipped === true) manual.outcome = "skipped";
+        else if (typeof event.errorMessage === "string" && event.errorMessage.trim()) {
+          manual.outcome = "failed";
+          manual.error = event.errorMessage.trim();
+        } else manual.outcome ??= "completed";
+      }
+      return;
+    }
+    const ctx = this.mapper.ctx();
+    if (!ctx) return;
+    if (kind === "start") {
+      if (this.autoCompacting) return;
+      this.autoCompacting = `compacting-${ctx.turnId}`;
+      this.mapper.emitItem(compactingNotice(this.autoCompacting));
+      return;
+    }
+    const id = this.autoCompacting ?? `compacting-${ctx.turnId}`;
+    this.autoCompacting = undefined;
+    if (event.skipped === true) {
+      this.mapper.emitItem({ ...skippedCompactionNotice(id), message: "Nothing to compact" });
+    } else if (typeof event.errorMessage === "string" && event.errorMessage.trim()) {
+      this.mapper.emitItem({
+        id,
+        kind: "notice",
+        status: "completed",
+        level: "warning",
+        code: "compact_failed",
+        message: `Compaction failed: ${event.errorMessage.trim()}`,
+      });
+    } else {
+      this.mapper.emitItem({
+        id,
+        kind: "notice",
+        status: "completed",
+        level: "info",
+        code: "context_compacted",
+        message: "Context compacted",
+      });
+    }
   }
 
   /** Requests from a child session (permissions, vendor requests) go to its child thread. */
@@ -470,6 +704,16 @@ export class AcpSession implements ProviderSession {
           ? { own: (call) => ext.permission?.(req, call, this.host(sessionIdOf(req))) }
           : {}),
       });
+    }
+    if (message.method === "elicitation/create") {
+      const ext = this.config.spec.extensions;
+      if (!ext?.elicitation) {
+        throw new AcpRpcError(METHOD_NOT_FOUND, "CodeDen does not support elicitation");
+      }
+      return ext.elicitation(
+        message.params as AcpElicitationRequest,
+        this.host(sessionIdOf(message.params)),
+      );
     }
     const handled = this.config.spec.extensions?.request?.(
       message.method,
@@ -504,6 +748,71 @@ export class AcpSession implements ProviderSession {
 
 /** A message `send()` took while the agent was starting; `stopped` once Stop ended its turn. */
 type StartingSend = { turnId: string; input: UserInput; stopped: boolean };
+
+/** A manual compaction turn: its prompt output and the outcome its notifications reported. */
+type Compacting = {
+  turnId: string;
+  noticeId: string;
+  output: string[];
+  outcome?: "completed" | "failed" | "skipped";
+  error?: string;
+};
+
+/** The "compacting" notice a compaction's outcome replaces (same id). */
+function compactingNotice(id: string) {
+  return {
+    id,
+    kind: "notice" as const,
+    status: "completed" as const,
+    level: "info" as const,
+    code: "compacting",
+    message: "Compacting the conversation to free up context.",
+  };
+}
+
+function skippedCompactionNotice(id: string) {
+  return {
+    id,
+    kind: "notice" as const,
+    status: "completed" as const,
+    level: "info" as const,
+    code: "compact_skipped",
+    message: "Nothing to compact",
+  };
+}
+
+/**
+ * What a manual compaction did, from its command output (`Compaction complete. Tokens: …`) and
+ * the notifications it sent. A no-op compaction (`Nothing to compact`, `Already compacted`) is
+ * a skip, not a failure.
+ */
+function compactionOutcome(
+  state: Compacting,
+  failure?: string,
+):
+  | { type: "completed"; tokensAfter?: number }
+  | { type: "skipped"; message: string }
+  | { type: "failed"; message: string } {
+  const text = state.output.join("").trim();
+  const failed = /Compaction failed:\s*([\s\S]+)/i.exec(text)?.[1];
+  const reason = (failure ?? state.error ?? failed)?.trim().replace(/\.$/, "");
+  if (reason && /nothing to compact|already compacted/i.test(reason)) {
+    return { type: "skipped", message: "Nothing to compact" };
+  }
+  if (state.outcome === "skipped") return { type: "skipped", message: "Nothing to compact" };
+  if (reason || state.outcome === "failed") {
+    return {
+      type: "failed",
+      message: `Compaction failed: ${reason || "OMP reported an error"}`,
+    };
+  }
+  const tokens = /Compaction complete\.\s*Tokens:\s*([\d,]+)\s*->\s*([\d,]+)/i.exec(text);
+  const after = tokens?.[2] ? Number(tokens[2].replace(/,/g, "")) : undefined;
+  return {
+    type: "completed",
+    ...(after !== undefined && Number.isFinite(after) ? { tokensAfter: after } : {}),
+  };
+}
 
 /** The ACP session id a request or notification names, if any. */
 function sessionIdOf(params: unknown): string | undefined {
