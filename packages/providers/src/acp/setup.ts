@@ -56,23 +56,16 @@ export function currentMode(setup: AcpSessionSetup): string | undefined {
 
 /**
  * Switch a session's mode through its `mode` config option, else `session/set_mode`. A mode the
- * agent doesn't list is skipped (undefined). `wire: "set_mode"` picks `session/set_mode` even
- * when the agent also advertises the config option (OMP). Returns the setup with the agent's
- * updated options.
+ * agent doesn't list is skipped (undefined). Returns the setup with the agent's updated options.
  */
 export async function setMode(
   rpc: AcpRpc,
   sessionId: string,
   setup: AcpSessionSetup,
   mode: string,
-  wire: "config" | "set_mode" = "config",
 ): Promise<AcpSessionSetup | undefined> {
   const available = modeIds(setup);
   if (available.length && !available.includes(mode)) return undefined;
-  if (wire === "set_mode") {
-    await rpc.request("session/set_mode", { sessionId, modeId: mode });
-    return { ...setup, modes: { ...setup.modes, currentModeId: mode } };
-  }
   const set = await setOption(rpc, sessionId, setup, "mode", mode);
   if (set) return set;
   await rpc.request("session/set_mode", { sessionId, modeId: mode });

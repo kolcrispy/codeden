@@ -32,22 +32,8 @@ export function QuestionCard({
 }) {
   const client = useClient();
   const errorId = useId();
-  const [answers, setAnswers] = useState<Answers>(() =>
-    Object.fromEntries(
-      item.questions.map((q) => [
-        q.id,
-        (q.default ?? []).filter((value) => q.options.some((o) => o.label === value)),
-      ]),
-    ),
-  );
-  const [freeText, setFreeText] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      item.questions.map((q) => [
-        q.id,
-        (q.default ?? []).filter((value) => !q.options.some((o) => o.label === value)).join("\n"),
-      ]),
-    ),
-  );
+  const [answers, setAnswers] = useState<Answers>({});
+  const [freeText, setFreeText] = useState<Record<string, string>>({});
   const pending = item.status === "in_progress";
   const submit = useMutation({
     mutationFn: (response: RuntimeResponse) => client.respond(sessionId, item.requestId, response),

@@ -3,8 +3,6 @@ import type { ResolvedCommand } from "../util/exec";
 import type { AcpToolFacts, AcpToolState } from "./items";
 import type { AcpEventMapper, ThreadCtx } from "./mapper";
 import type {
-  AcpElicitationRequest,
-  AcpElicitationResult,
   AcpInitializeResult,
   AcpPermissionRequest,
   AcpPermissionResult,
@@ -16,10 +14,6 @@ import type { AcpSubagents } from "./subagents";
 /** What a vendor extension can reach in its session. */
 export interface AcpExtensionHost {
   readonly cwd: string;
-  /** Extra environment the agent runs with (`SessionOptions.env`). */
-  readonly env?: Record<string, string>;
-  /** The agent's own session id, once `session/new` or `session/load` answered. */
-  readonly agentSessionId: string | undefined;
   readonly broker: ApprovalBroker;
   /** The thread the call came from: the root's, or a subagent's child thread. */
   readonly mapper: AcpEventMapper;
@@ -41,8 +35,6 @@ export interface AcpExtensionHost {
 /** A host from the session's parts; `planning` and `childSessions` are read live. */
 export function extensionHost(parts: {
   cwd: string;
-  env?: Record<string, string>;
-  agentSessionId: string | undefined;
   broker: ApprovalBroker;
   mapper: AcpEventMapper;
   subagents: AcpSubagents;
@@ -52,8 +44,6 @@ export function extensionHost(parts: {
 }): AcpExtensionHost {
   return {
     cwd: parts.cwd,
-    ...(parts.env ? { env: parts.env } : {}),
-    agentSessionId: parts.agentSessionId,
     broker: parts.broker,
     mapper: parts.mapper,
     subagents: parts.subagents,
@@ -79,22 +69,12 @@ export interface AcpExtensions {
   /** Handle a vendor notification. */
   notification?(method: string, params: unknown, host: AcpExtensionHost): void;
   /**
-   * Answer an `elicitation/create` form: an agent asks the user for structured input. Only agents
-   * whose `clientCapabilities` advertise `elicitation.form` send one. Refusing a form
-   * (`decline`/`cancel`) is always allowed; accepting it must answer with its content.
-   */
-  elicitation?(
-    req: AcpElicitationRequest,
-    host: AcpExtensionHost,
-  ): Promise<AcpElicitationResult> | AcpElicitationResult;
-  /**
    * What the agent's vendor fields (`_meta`) or its own conventions say about a tool call: the
-   * MCP server and tool it calls, the folder a command runs in, or `hidden` when the extension
-   * renders the call as its own item (a subagent card). Read for every `tool_call`,
+   * MCP server and tool it calls, the folder a command runs in. Read for every `tool_call`,
    * `tool_call_update` and permission request. An MCP identity counts only for calls of kind
    * `other` (`mcpOf`): a command or an edit is judged as one whatever it reports.
    */
-  toolCall?(call: AcpToolCall, host: AcpExtensionHost): AcpToolFacts | undefined;
+  toolCall?(call: AcpToolCall): AcpToolFacts | undefined;
   /**
    * Answer a permission request the agent's own way (a vendor's plan approval, say). Returns
    * undefined to leave it to CodeDen's policy (§11.2).
@@ -106,8 +86,7 @@ export interface AcpExtensions {
   ): Promise<AcpPermissionResult> | undefined;
   /**
    * Extra `clientCapabilities` fields to advertise in `initialize` (vendor `_meta` flags), e.g.
-   * the `subagents` opt-in that makes the agent run subagents as child sessions, or
-   * `elicitation.form`.
+   * the `subagents` opt-in that makes the agent run subagents as child sessions.
    */
   clientCapabilities?: Record<string, unknown>;
 }
@@ -132,11 +111,6 @@ export interface AcpAgentSpec {
   /** Its mode ids: full tools, planning, and read-only (when it has them). */
   modes: { agent: string; plan?: string; readOnly?: string };
   /**
-   * How a mode change goes over the wire: through the session's `mode` config option (default)
-   * or `session/set_mode`. OMP advertises both and expects `session/set_mode` for plan mode.
-   */
-  modeSet?: "config" | "set_mode";
-  /**
    * The session config option's category for reasoning effort (`thought_level` for agents that
    * expose thinking levels). Absent: the agent has no effort setting, and `configure` never
    * changes one.
@@ -144,16 +118,6 @@ export interface AcpAgentSpec {
   effortOption?: string;
   /** The value `effort: null` (provider default) maps to, when the agent has one. */
   effortDefault?: string;
-  /**
-   * The vendor method that injects input into a running turn. Set only by agents that implement
-   * the shared `_session/steering` extension; `ProviderSession.steer` is present when it is.
-   */
-  steering?: { method: string };
-  /**
-   * The slash command that compacts the conversation (e.g. `/compact`) and the vendor
-   * notifications its progress arrives on. `ProviderSession.compact` is present when it is.
-   */
-  compact?: { command: string; startNotification: string; endNotification: string };
   extensions?: AcpExtensions;
   /**
    * The warning for the agent's own allow-list in the worktree, if it has one with rules: what

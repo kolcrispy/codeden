@@ -9,11 +9,10 @@ Provider adapters behind one normalized interface (`ProviderAdapter` / `Provider
 | `opencode` | A private `opencode serve --stdio` per session, v2 HTTP API + SSE events | Tested with OpenCode 2.2.7 (minimum 2.2.0); route types in `src/opencode/protocol.ts` |
 | `cursor` | The Cursor CLI's ACP server (`agent acp`), one per session, through the generic ACP client in `src/acp/` | Agent Client Protocol version 1, typed by hand in `src/acp/protocol.ts`; Cursor's extensions in `src/cursor/extensions.ts` |
 | `gemini` | Gemini CLI's ACP server (`gemini --acp`), one per session, through the same generic ACP client | Minimum 0.68.0 (tested against its 0.68 ACP server); its vendor fields and plan approval in `src/gemini/extensions.ts` |
-| `omp` | oh-my-pi (OMP)'s ACP server (`omp acp`), one per session, through the same generic ACP client | Minimum 18.12.6; its ACP dialect (forms, plan approval, steering, compaction and `task` cards) in `src/omp/` |
 | `fake` | Scripted, deterministic | Demos and tests |
 | `replay` | Plays back recorded fixtures | Contract tests; never spawns a CLI |
 
-`getProvider(id)` / `listProviders()` return the built-in real adapters. Claude, Codex and OpenCode also expose `utilityModel()` for tool-less one-shots (§7.4). `ApprovalBroker` and the risky-action classifier (`src/policy/`) are provider-neutral.
+`getProvider(id)` / `listProviders()` return the built-in real adapters. Each adapter except Cursor and Gemini CLI also exposes `utilityModel()` for tool-less one-shots (§7.4). `ApprovalBroker` and the risky-action classifier (`src/policy/`) are provider-neutral.
 
 ## Scripts
 
@@ -39,7 +38,7 @@ The SDK is not redistributed in the published `codeden` package. `loadClaudeSdk(
 
 ## Autonomy mapping (§11.2)
 
-| Level | Claude | Codex | OpenCode / Cursor / Gemini CLI / OMP |
+| Level | Claude | Codex | OpenCode / Cursor / Gemini CLI |
 |---|---|---|---|
 | supervised | `default` + PreToolUse hook forces every edit/command to ask | `untrusted`, workspace-write sandbox | every edit and command goes to the user |
 | auto | `acceptEdits` + hook asks only when the classifier flags a call | `on-request`, workspace-write, network off | only calls the classifier flags go to the user |
@@ -103,8 +102,6 @@ OpenCode has no OS sandbox. Its sessions get permission rules that make every `e
 - **Gemini CLI's login has no status command.** `readGeminiAuth` reads `security.auth.selectedType` (or the older `selectedAuthType`) from `~/.gemini/settings.json` (JSON with comments), `google_accounts.json`'s `active` email, whether `oauth_creds.json` exists, and which variables are set. Its OAuth tokens may be in the system keychain instead, so a Google login without either file is unknown, not signed out.
 - **Gemini CLI's shapes.** Sessions report `modes` (`default`, `autoEdit`, `yolo`, `plan`) and `models`, never config options, so mode and model go through `session/set_mode` and `session/set_model`. It sends no `current_mode_update`, even when its `exit_plan_mode` tool leaves plan mode, which is why that permission request (titled `Requesting plan approval for: <file>`) is the plan approval. MCP permission requests carry `_meta["gemini-cli"].mcp` (`server_name`, `tool_name`; 0.67+) and titles of the tool's name only; shell commands are titled with the raw command and say `[in <dir>]` in their content; no request carries `rawInput`. Its `ask_user` tool is dropped in ACP mode. The prompt result has standard `usage`. 0.67 replays a loaded session's history after answering `session/load`; 0.68 before.
 - **Gemini CLI tests** drive `test/fixtures/fake-gemini/gemini.mjs`, a scripted stand-in in its 0.68 shapes that also answers `--version`.
-- **OMP's dialect.** `omp acp` reuses the generic ACP client. CodeDen advertises `elicitation.form`: OMP's `ask` and form dialogs become `user_question` items (single/multi choice, checkbox, text, number, free-text "Other", defaults and required fields), a lone boolean confirmation becomes the normal approval flow, and its plan proposal becomes a `plan` item plus the `plan` approval action. Plan mode is `session/set_mode plan`; `AcpPolicy` refuses edits and writing commands at every level and the plan approval (only the explicit "Approve and execute") leaves it, with `session.updated { planMode: false }`. `ProviderSession.compact()` sends `/compact` as a turn of its own, and `_omp/compaction/start|end` plus the command output give the notices, token count, skip or failure. `_session/steering` (OMP's top-level `_meta.steering.supported`) injects input into a running turn, with `_meta.steering.queue`; an idle steer starts a normal turn and a `promptRequired` answer becomes the next turn. A `task` tool call is rendered as a `subagent` card and child thread, with result stats and a best-effort child transcript from OMP's session store (`<parent>.jsonl`'s sibling `<agent>.jsonl`); a missing file leaves the card alone. `omp/subagents.ts` owns the task/transcript parsing, `omp/extensions.ts` the elicitation and plan approval.
-- **OMP tests** drive `test/fixtures/fake-omp/omp.mjs`, a scripted ACP stand-in that also answers `--version` and `models --json`.
 
 ## Image generation (`src/image/`, §12.5)
 
