@@ -70,6 +70,7 @@ describe("provider tones and marks", () => {
   it("exports the bundled marks' paths, and none for providers without one", () => {
     expect(providerMark("claude")?.[0]?.fill).toBe("#D97757");
     expect(providerMark("gemini")).toHaveLength(2);
+    expect(providerMark("omp")?.map((p) => p.fill)).toEqual([null, "#F97316", "#0D0D0D"]);
     expect(providerMark("fake")).toBeUndefined();
     expect(providerMark("toString")).toBeUndefined();
   });

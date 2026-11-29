@@ -9,6 +9,9 @@
  * @lobehub/icons-static-svg 1.102.0 (`icons/codex.svg`, `icons/opencode.svg`,
  * `icons/cursor.svg`, `icons/geminicli.svg`). https://github.com/lobehub/lobe-icons
  *
+ * oh-my-pi (OMP): the oh-my-pi mark from `assets/icon.svg`, MIT.
+ * https://github.com/can1357/oh-my-pi
+ *
  * @license MIT
  * Copyright (c) 2023 LobeHub
  *
@@ -48,6 +51,18 @@ const geminiChevronPath =
 
 const geminiFramePath =
   "M19.608 0A4.392 4.392 0 0124 4.392v15.216A4.392 4.392 0 0119.608 24H4.392A4.392 4.392 0 010 19.608V4.392A4.392 4.392 0 014.392 0h15.216zM4.26 1.444A2.816 2.816 0 001.444 4.26v15.48a2.816 2.816 0 002.816 2.816h15.48a2.816 2.816 0 002.816-2.816V4.26a2.816 2.816 0 00-2.816-2.816H4.26z";
+
+// oh-my-pi's mark, from `assets/icon.svg` (viewBox 0 0 120 90): the pi strokes, the orange
+// plugin connector and its two slot cutouts, scaled 0.2 and offset 3 vertically onto 24×24.
+const ompPiPath =
+  "M2.4 4.6H21.6a.4.4 0 0 1 .4.4v1.6a.4.4 0 0 1-.4.4H2.4a.4.4 0 0 1-.4-.4V5a.4.4 0 0 1 .4-.4Z" +
+  "M5.4 7H7a.4.4 0 0 1 .4.4V19a.4.4 0 0 1-.4.4H5.4a.4.4 0 0 1-.4-.4V7.4A.4.4 0 0 1 5.4 7Z" +
+  "M15.4 7H17a.4.4 0 0 1 .4.4v8.2a.4.4 0 0 1-.4.4h-1.6a.4.4 0 0 1-.4-.4V7.4A.4.4 0 0 1 15.4 7Z";
+const ompConnectorPath =
+  "M14.8 14H17.6a.6.6 0 0 1 .6.6v2a.6.6 0 0 1-.6.6H14.8a.6.6 0 0 1-.6-.6V14.6a.6.6 0 0 1 .6-.6Z";
+const ompSlotPath =
+  "M15.4 14.8h.2a.2.2 0 0 1 .2.2v1.2a.2.2 0 0 1-.2.2h-.2a.2.2 0 0 1-.2-.2V15a.2.2 0 0 1 .2-.2Z" +
+  "M16.6 14.8h.2a.2.2 0 0 1 .2.2v1.2a.2.2 0 0 1-.2.2h-.2a.2.2 0 0 1-.2-.2V15a.2.2 0 0 1 .2-.2Z";
 
 /** The Claude mark in its brand orange, which reads on both light and dark surfaces. */
 export function ClaudeLogo({ className }: LogoProps) {
@@ -130,12 +145,34 @@ export function GeminiLogo({ className }: LogoProps) {
   );
 }
 
+/**
+ * The oh-my-pi (OMP) mark. Its pi strokes are monochrome, like Codex's; the plugin connector
+ * keeps OMP orange and its slots stay dark.
+ */
+export function OmpLogo({ className }: LogoProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      data-provider-logo="omp"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={ompPiPath} fill="currentColor" />
+      <path d={ompConnectorPath} fill="#F97316" />
+      <path d={ompSlotPath} fill="#0D0D0D" />
+    </svg>
+  );
+}
+
 const providerLogos: Readonly<Record<string, ComponentType<LogoProps>>> = {
   claude: ClaudeLogo,
   codex: CodexLogo,
   opencode: OpenCodeLogo,
   cursor: CursorLogo,
   gemini: GeminiLogo,
+  omp: OmpLogo,
 };
 
 /**
@@ -163,6 +200,11 @@ const providerMarks: Readonly<Record<string, readonly MarkPath[]>> = {
   gemini: [
     { d: geminiChevronPath, fill: null, evenOdd: false },
     { d: geminiFramePath, fill: null, evenOdd: true },
+  ],
+  omp: [
+    { d: ompPiPath, fill: null, evenOdd: false },
+    { d: ompConnectorPath, fill: "#F97316", evenOdd: false },
+    { d: ompSlotPath, fill: "#0D0D0D", evenOdd: false },
   ],
 };
 

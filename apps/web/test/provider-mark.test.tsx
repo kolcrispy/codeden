@@ -33,6 +33,17 @@ describe("ProviderMark", () => {
     expect(mark.textContent).toBe("");
   });
 
+  it("shows the OMP logo: pi in the theme's text colour, the connector in OMP orange", () => {
+    const { mark, logo } = markOf("omp");
+    expect(logo?.getAttribute("data-provider-logo")).toBe("omp");
+    const paths = logo?.querySelectorAll("path") ?? [];
+    expect(paths).toHaveLength(3);
+    expect(paths[0]?.getAttribute("fill")).toBe("currentColor");
+    expect(paths[1]?.getAttribute("fill")).toBe("#F97316");
+    expect(paths[2]?.getAttribute("fill")).toBe("#0D0D0D");
+    expect(mark.textContent).toBe("");
+  });
+
   it("keeps the caller's size", () => {
     const { mark } = markOf("codex", "size-6");
     expect(mark.className).toContain("size-6");
