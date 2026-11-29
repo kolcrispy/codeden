@@ -11,6 +11,7 @@
 //   { "update": {...} }                   a session/update notification
 //   { "request": "<method>", "params" }   an agent request, waiting for the client's answer
 //   { "hang": true }                      wait for session/cancel (the prompt ends cancelled)
+//   { "switchModel": "..." }              the agent switches its model and announces it
 //   { "error": {...} }                    end the prompt with a JSON-RPC error
 //   { "stopReason": "...", "usage": {} }  how the prompt ends (default end_turn)
 import { appendFileSync, readFileSync } from "node:fs";
@@ -186,7 +187,10 @@ async function prompt(msg) {
           params: { sessionId: session, ...(step.notify.params ?? {}) },
         });
       } else if (step.request) await ask(step.request, step.params ?? {});
-      else if (step.hang) await hang;
+      else if (step.switchModel) {
+        currentModel = step.switchModel;
+        update({ sessionUpdate: "config_option_update", configOptions: setup().configOptions });
+      } else if (step.hang) await hang;
       else if (step.error) {
         send({ id: msg.id, error: step.error });
         return;
@@ -241,7 +245,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "old answer" } });
       return send({ id: msg.id, result: setup() });
     case "session/set_config_option": {
-      if (msg.params.configId === "model") currentModel = msg.params.value;
+      if (msg.params.configId === "model") {
+        currentModel = msg.params.value;
+        // OMP announces a model change before it answers the request that made it.
+        update({ sessionUpdate: "config_option_update", configOptions: setup().configOptions });
+        return send({ id: msg.id, result: { configOptions: setup().configOptions } });
+      }
       if (msg.params.configId === "thinking") currentThinking = msg.params.value;
       if (msg.params.configId === "mode") currentMode = msg.params.value;
       return send({ id: msg.id, result: { configOptions: setup().configOptions } });
