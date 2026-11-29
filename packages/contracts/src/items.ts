@@ -246,6 +246,11 @@ export const UserQuestion = z.object({
   multiSelect: z.boolean().default(false),
   allowFreeText: z.boolean().default(true),
   /**
+   * Answers preselected or prefilled by the provider (option labels, or text for a free-text
+   * field). The card starts with them, so a recommended choice is visible before the user picks.
+   */
+  default: z.array(z.string()).optional(),
+  /**
    * What a typed answer must be, for a form's number fields (an MCP elicitation): the card
    * checks it before the answer can be sent (`parseNumberAnswer`), and the provider rejects an
    * answer that still doesn't fit instead of sending the server a refusal. Absent: any text.

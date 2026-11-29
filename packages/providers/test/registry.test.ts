@@ -44,21 +44,21 @@ describe("provider registry", () => {
     expect(omp?.displayName).toBe("oh-my-pi (OMP)");
     expect(omp?.capabilities()).toMatchObject({
       resume: true,
-      steer: false,
+      steer: true,
       interrupt: true,
       approvals: true,
-      userQuestions: false,
-      subagents: false,
+      userQuestions: true,
+      subagents: true,
       rollback: false,
       fork: false,
       images: false,
-      planMode: false,
+      planMode: true,
       reasoningEffort: true,
       mcp: true,
       skills: false,
       liveAutonomy: true,
       readOnly: true,
-      compact: false,
+      compact: true,
     });
     for (const p of listProviders()) {
       ProviderInfo.parse(providerInfo(p));

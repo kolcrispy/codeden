@@ -80,13 +80,18 @@ if (args[0] !== "acp") {
 }
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-const script = env.FAKE_OMP_SCRIPT
+const configured = env.FAKE_OMP_SCRIPT
   ? JSON.parse(readFileSync(env.FAKE_OMP_SCRIPT, "utf8"))
   : [{ update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } } }];
+/** A single script for every prompt, or one script per prompt (the last one repeats). */
+const scripts = Array.isArray(configured[0]) ? configured : undefined;
+const scriptFor = (index) => scripts?.[Math.min(index, scripts.length - 1)] ?? configured;
+let promptCount = 0;
 const waiting = new Map();
 let nextId = 1000;
 let session = "omp-1";
 let cancel = () => {};
+let promptRunning = false;
 let currentModel = "anthropic/claude-sonnet-4-5";
 let currentThinking = "medium";
 let currentMode = "default";
@@ -161,6 +166,8 @@ async function prompt(msg) {
     send({ id: msg.id, error: { code: -32000, message: 'No API key found for "anthropic"' } });
     return;
   }
+  promptRunning = true;
+  const script = scriptFor(promptCount++);
   let cancelled = false;
   const hang = new Promise((resolve) => {
     cancel = () => {
@@ -169,22 +176,31 @@ async function prompt(msg) {
     };
   });
   let end = { stopReason: "end_turn" };
-  for (const step of script) {
-    if (cancelled) break;
-    if (step.update) update(step.update);
-    else if (step.request) await ask(step.request, step.params ?? {});
-    else if (step.hang) await hang;
-    else if (step.error) {
-      send({ id: msg.id, error: step.error });
-      return;
-    } else if (step.stopReason) {
-      end = {
-        stopReason: step.stopReason,
-        ...(step.usage ? { usage: step.usage } : {}),
-      };
+  try {
+    for (const step of script) {
+      if (cancelled) break;
+      if (step.update) update(step.update);
+      else if (step.notify) {
+        send({
+          method: step.notify.method,
+          params: { sessionId: session, ...(step.notify.params ?? {}) },
+        });
+      } else if (step.request) await ask(step.request, step.params ?? {});
+      else if (step.hang) await hang;
+      else if (step.error) {
+        send({ id: msg.id, error: step.error });
+        return;
+      } else if (step.stopReason) {
+        end = {
+          stopReason: step.stopReason,
+          ...(step.usage ? { usage: step.usage } : {}),
+        };
+      }
     }
+    send({ id: msg.id, result: cancelled ? { stopReason: "cancelled" } : end });
+  } finally {
+    promptRunning = false;
   }
-  send({ id: msg.id, result: cancelled ? { stopReason: "cancelled" } : end });
 }
 
 createInterface({ input: process.stdin }).on("line", (line) => {
@@ -209,6 +225,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
             sessionCapabilities: { list: {}, fork: {}, resume: {}, close: {} },
           },
           authMethods: [{ id: "agent", name: "Use existing local credentials" }],
+          _meta: { steering: { supported: true } },
         },
       });
     case "authenticate":
@@ -237,6 +254,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return void prompt(msg);
     case "session/cancel":
       return cancel();
+    case "_session/steering": {
+      const queue = msg.params?._meta?.steering?.queue ?? "steering";
+      if (env.FAKE_OMP_STEER_FAIL === "1") {
+        return send({ id: msg.id, result: { outcome: "failed", reason: "steer refused" } });
+      }
+      if (!promptRunning || env.FAKE_OMP_STEER_REFUSE === "1") {
+        return send({ id: msg.id, result: { outcome: "promptRequired", queue } });
+      }
+      return send({ id: msg.id, result: { outcome: "injected", queue } });
+    }
     default:
       if (msg.id !== undefined) {
         send({ id: msg.id, error: { code: -32601, message: "Method not found" } });

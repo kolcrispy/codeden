@@ -66,6 +66,7 @@ describe("form answers", () => {
           multiSelect: false,
           allowFreeText: true,
           format: "number",
+          default: ["2.5"],
         },
       ],
     };
