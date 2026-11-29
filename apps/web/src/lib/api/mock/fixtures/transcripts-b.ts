@@ -56,6 +56,7 @@ export const webhooksTranscript = buildTranscript(
               ],
               multiSelect: false,
               allowFreeText: true,
+              default: ["Exponential backoff"],
             },
             {
               id: "q-dead",
@@ -68,6 +69,7 @@ export const webhooksTranscript = buildTranscript(
               ],
               multiSelect: true,
               allowFreeText: false,
+              default: ["Dead-letter table"],
             },
           ],
         },
