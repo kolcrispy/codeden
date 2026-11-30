@@ -11,6 +11,7 @@ import { useTranscriptsStore } from "@/stores/transcripts";
 import type { CodeDenClient } from "./api/client";
 import { syncSessionQueries } from "./archived-sessions";
 import { invalidateAutomations } from "./automations";
+import { commandsKey } from "./commands";
 import { invalidateFactory } from "./factory";
 import { snapshotKey } from "./queries";
 import { applyDomainEvent } from "./snapshot-reducer";
@@ -47,7 +48,9 @@ function invalidateWorkbench(queryClient: QueryClient, env: EventEnvelope): void
     // A provider reports its `/` commands as a session update (a commands-only
     // `agent.session.updated` shows in the session row), so the composer asks again instead
     // of keeping a list it cached before the provider had reported (a new OMP session).
-    void queryClient.invalidateQueries({ queryKey: ["commands", env.payload.session.id] });
+    void queryClient.invalidateQueries({
+      queryKey: commandsKey.session(env.payload.session.id),
+    });
   }
   if (GITHUB_EVENTS.has(env.type)) void queryClient.invalidateQueries({ queryKey: ["github"] });
   if (env.type === "message.queued" || env.type === "message.dequeued") {

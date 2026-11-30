@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useClient } from "@/lib/api";
+import { commandsKey } from "@/lib/commands";
 import type { Suggestion } from "./suggestion-menu";
 import { detectTrigger, rankCommands, type Trigger } from "./trigger";
 
@@ -21,6 +22,10 @@ export function useSuggestions(source: SuggestionSource, text: string, caret: nu
   const [active, setActive] = useState(0);
   const sourceKey =
     source.kind === "session" ? [source.sessionId] : ["project", source.projectId, source.provider];
+  const commandsQueryKey =
+    source.kind === "session"
+      ? commandsKey.session(source.sessionId)
+      : commandsKey.project(source.projectId, source.provider);
 
   const mentions = useQuery({
     queryKey: ["mentions", ...sourceKey, trigger?.kind === "mention" ? trigger.query : null],
@@ -34,7 +39,7 @@ export function useSuggestions(source: SuggestionSource, text: string, caret: nu
     staleTime: 30_000,
   });
   const commands = useQuery({
-    queryKey: ["commands", ...sourceKey],
+    queryKey: commandsQueryKey,
     queryFn: () =>
       source.kind === "session"
         ? client.listSlashCommands(source.sessionId)

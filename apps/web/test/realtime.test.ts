@@ -3,6 +3,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CodeDenClient } from "@/lib/api/client";
 import { createMockClient } from "@/lib/api/mock";
+import { commandsKey } from "@/lib/commands";
 import { snapshotKey } from "@/lib/queries";
 import { startRealtime } from "@/lib/realtime";
 import { useConnectionStore } from "@/stores/connection";
@@ -69,7 +70,7 @@ describe("realtime session updates", () => {
     const session = snapshot.sessions[0];
     if (!session) throw new Error("the mock snapshot has no session");
     // The composer opened `/` while the provider was still starting: an empty list, cached.
-    const menu = ["commands", session.id];
+    const menu = commandsKey.session(session.id);
     queryClient.setQueryData(menu, []);
     stop = startRealtime(client, queryClient);
     await expect
