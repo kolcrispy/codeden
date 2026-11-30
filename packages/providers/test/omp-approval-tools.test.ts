@@ -99,7 +99,11 @@ describe("oh-my-pi (OMP) tool approval forms for the remaining tools", () => {
       const asked: ItemOf<"approval_request">[] = [];
       recordAllowOnce(reader, asked);
       await reader.turn("Do it");
-      expect(asked, tool).toMatchObject([{ action: "other", toolName: tool }]);
+      expect(asked, tool).toMatchObject([
+        tool === "retain"
+          ? { action: "file_change", toolName: tool }
+          : { action: "other", toolName: tool },
+      ]);
       expect(answer(), tool).toEqual({ action: "accept", content: { value: "Approve" } });
     }
   });
@@ -202,7 +206,7 @@ describe("oh-my-pi (OMP) tool approval forms for the remaining tools", () => {
     expect(answer()).toEqual({ action: "decline" });
   });
 
-  it("allows an in-worktree LSP rename at Full and Auto without asking", async () => {
+  it("asks at Full and Auto for an LSP rename, whose rewritten files the form doesn't list", async () => {
     const file = path.join(omp.dir, "src", "app.ts");
     for (const autonomy of ["full", "auto"] as const) {
       const { reader } = await open(
@@ -213,14 +217,17 @@ describe("oh-my-pi (OMP) tool approval forms for the remaining tools", () => {
         ],
         { autonomy },
       );
-      reader.answer = () => {
-        throw new Error(`${autonomy} must not ask for an in-worktree LSP rename`);
-      };
-      const events = await reader.turn("Rename it");
-      expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
-      expect(completedOf(events, "approval_request")).toMatchObject([
-        { action: "file_change", status: "completed", decidedBy: "policy" },
+      const asked: ItemOf<"approval_request">[] = [];
+      recordAllowOnce(reader, asked);
+      await reader.turn("Rename it");
+      expect(asked, autonomy).toMatchObject([
+        {
+          action: "other",
+          toolName: "lsp",
+          reason: expect.stringMatching(/rewrite files/),
+        },
       ]);
+      expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
     }
   });
 
@@ -237,7 +244,7 @@ describe("oh-my-pi (OMP) tool approval forms for the remaining tools", () => {
     const asked: ItemOf<"approval_request">[] = [];
     recordAllowOnce(reader, asked);
     await reader.turn("Rename it");
-    expect(asked).toMatchObject([{ action: "file_change", paths: [file], toolName: "lsp" }]);
+    expect(asked).toMatchObject([{ action: "other", paths: [file], toolName: "lsp" }]);
     expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
   });
 

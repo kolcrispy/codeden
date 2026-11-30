@@ -69,6 +69,9 @@ describe("OMP approval follow-ups", () => {
     recordAnswers(reader, asked);
     await reader.turn("Move it");
     expect(asked.map((item) => item.toolName)).toEqual(["lsp"]);
+    expect(asked[0]?.paths, "the destination is part of the ask").toEqual(
+      expect.arrayContaining([file, outside]),
+    );
   });
 
   it("asks at Full for a symbol rename, whose rewritten files the form does not list", async () => {

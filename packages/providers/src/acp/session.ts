@@ -137,7 +137,7 @@ export class AcpSession implements ProviderSession {
         : {}),
     });
     this.broker = new ApprovalBroker(emit);
-    this.policy = policyFor(opts);
+    this.policy = policyFor(opts, config.notesRoots);
     this.planning = opts.planMode && !!config.spec.modes.plan;
     this.policy.planning = this.planning;
     this.model = explicitModel(opts.model);

@@ -11,6 +11,7 @@ import type {
   AcpElicitationValue,
 } from "../acp/protocol";
 import { str } from "../util/text";
+import { ompMemoryRoots } from "./memory";
 
 /**
  * OMP's own tool approval (§11.2). Its extension UI has no approval dialog over ACP, so
@@ -22,9 +23,10 @@ import { str } from "../util/text";
  * judged from the language and code it shows, the way inline code is judged elsewhere; a
  * truncated code also leaves the question path. MCP tools (`mcp__<server>_<tool>`) are judged
  * from the name alone: CodeDen's own servers run without a question, other servers follow the
- * permission level like any other MCP call. Delegation and OMP's own memory/session stores are
- * judged by name; desktop and browser control always asks, because the level alone can't prove
- * an arbitrary action safe.
+ * permission level like any other MCP call. Delegation and OMP's session stores are judged by
+ * name; its memory tools are judged as writes to their local store, and an LSP rename always
+ * asks because the form names only one of the files it may rewrite. Desktop and browser control
+ * always asks, because the level alone can't prove an arbitrary action safe.
  */
 interface ToolApproval {
   call: AcpToolState;
@@ -39,8 +41,8 @@ interface ToolApproval {
 /**
  * OMP tool names whose approval prompt CodeDen can judge, and the call kind it judges them as.
  * `other` tools are decided by name alone (Full/Auto allow, Supervised asks, read-only
- * refuses); an edit is classified from the paths the tool call or the form names. `eval` is
- * judged from its code in AcpPolicy.
+ * refuses); an edit is classified from the paths the tool call or the form names, plus OMP's
+ * memory store for its memory tools. `eval` is judged from its code in AcpPolicy.
  */
 const APPROVAL_KINDS: Record<string, "execute" | "edit" | "delete" | "move" | "other"> = {
   bash: "execute",
@@ -56,16 +58,23 @@ const APPROVAL_KINDS: Record<string, "execute" | "edit" | "delete" | "move" | "o
   lsp: "edit",
   // A managed skill lives outside the worktree and the form names no target: the policy asks.
   manage_skill: "edit",
-  // Delegation and OMP's memory/session stores change no worktree file the form could name.
+  // These write OMP's memory store outside the worktree; the store is judged like temp.
+  learn: "edit",
+  retain: "edit",
+  memory_edit: "edit",
+  // Delegation and OMP's session stores change no worktree file the form could name.
   task: "other",
-  learn: "other",
-  retain: "other",
-  memory_edit: "other",
   todo: "other",
   context_notes: "other",
   new_context: "other",
   goal: "other",
 };
+
+/** OMP's memory tools, whose form names no target: CodeDen judges their local store. */
+const MEMORY_TOOLS: Record<string, true> = { learn: true, retain: true, memory_edit: true };
+
+/** LSP actions that rewrite files the form's one `File:` row cannot list. */
+const LSP_RENAMES: Record<string, true> = { rename: true, rename_file: true };
 
 /** Tools whose action CodeDen can't verify: always ask, even at Full and Auto. */
 const UNPROVEN_TOOLS: Record<string, string> = {
@@ -120,11 +129,24 @@ function toolApproval(
   }
   const details = approvalDetails(message, host.cwd);
   if (!details.exact) return undefined;
-  const matched = approvalCall(tool, kind, details, host);
+  // OMP's memory forms name no path: judge the local store the tool writes, not the tool name.
+  const memory = Object.hasOwn(MEMORY_TOOLS, tool) ? ompMemoryRoots() : [];
+  const matched = approvalCall(
+    tool,
+    kind,
+    { ...details, paths: [...details.paths, ...memory] },
+    host,
+  );
   if (!matched) return undefined;
   // A command with no readable command line is not something the policy can judge safely.
   if (kind === "execute" && !commandOf(matched.call).trim()) return undefined;
-  return { ...matched, ...answers };
+  // A rename's workspace edit can reach files the form's one target doesn't name.
+  const action = (str(matched.call.rawInput, "action") ?? details.action)?.toLowerCase();
+  const lspUnproven =
+    tool === "lsp" && action !== undefined && Object.hasOwn(LSP_RENAMES, action)
+      ? "OMP asks for an LSP rename, which can rewrite files the form doesn't name"
+      : undefined;
+  return { ...matched, ...answers, ...(lspUnproven ? { unproven: lspUnproven } : {}) };
 }
 
 /** The call OMP's prompt names, attached to the open tool call when OMP reported it. */
@@ -300,13 +322,25 @@ function enrich(
   return state;
 }
 
-/** Paths an edit call's raw input lists in an array (`ast_edit`), which its form may shorten. */
+/** Paths an edit call's raw input lists: `ast_edit`'s array, or an LSP file rename's destination. */
 function rawPaths(call: AcpToolState, cwd: string): string[] {
-  const paths = (call.rawInput as Record<string, unknown> | undefined)?.paths;
-  if (!Array.isArray(paths)) return [];
-  return paths.flatMap((value) =>
-    typeof value === "string" && value.trim() !== "" ? [path.resolve(cwd, value)] : [],
-  );
+  const input = call.rawInput as Record<string, unknown> | undefined;
+  const paths = input?.paths;
+  const found = Array.isArray(paths)
+    ? paths.flatMap((value) =>
+        typeof value === "string" && value.trim() !== "" ? [path.resolve(cwd, value)] : [],
+      )
+    : [];
+  const destination = input?.new_name;
+  if (
+    call.name === "lsp" &&
+    input?.action === "rename_file" &&
+    typeof destination === "string" &&
+    destination.trim() !== ""
+  ) {
+    found.push(path.resolve(cwd, destination));
+  }
+  return found;
 }
 
 /** A call when OMP's tool_call update hasn't reached CodeDen: the prompt's own targets, or none. */
@@ -341,6 +375,8 @@ function synthesized(
 interface ApprovalDetails {
   paths: string[];
   command?: string;
+  /** An `Action:` row (OMP's `lsp` form), when it names one. */
+  action?: string;
   /** Neither a target nor the command was truncated or summarized in the prompt. */
   exact: boolean;
 }
@@ -349,6 +385,7 @@ interface ApprovalDetails {
 function approvalDetails(message: string, cwd: string): ApprovalDetails {
   const paths: string[] = [];
   let command: string | undefined;
+  let action: string | undefined;
   let exact = true;
   const add = (value: string) => {
     const target = value.trim();
@@ -371,6 +408,11 @@ function approvalDetails(message: string, cwd: string): ApprovalDetails {
     // What follows a payload label is the file's content or an MCP tool's arguments, not targets.
     if (/^(?:Content|Code|Arguments):/.test(line)) {
       payload = true;
+      continue;
+    }
+    const actionRow = /^Action: (.*)$/.exec(line);
+    if (actionRow) {
+      action = (actionRow[1] as string).trim() || undefined;
       continue;
     }
     const file = /^File: (.*)$/.exec(line);
@@ -412,7 +454,7 @@ function approvalDetails(message: string, cwd: string): ApprovalDetails {
     // A compound command's header and rows, or a wrapped multiline command: the full line isn't here.
     if (line.trim() === "Command:" || (sawCommand && /^\s+\S/.test(line))) exact = false;
   }
-  return { paths, command, exact };
+  return { paths, command, ...(action ? { action } : {}), exact };
 }
 
 function sameFile(a: string, b: string): boolean {
@@ -470,7 +512,9 @@ async function answerApproval(
   const response = await host.broker.request(ctx, item);
   if (response.kind === "cancel") return { action: "cancel" };
   const allowed = response.kind === "approval" && response.decision !== "deny";
-  if (allowed && response.decision === "allow_session") host.policy.allowForSession(call);
+  if (allowed && response.decision === "allow_session") {
+    host.policy.allowForSession(call, unproven !== undefined);
+  }
   return { action: "accept", content: { value: allowed ? approval.allow : approval.deny } };
 }
 
