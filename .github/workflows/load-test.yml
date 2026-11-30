@@ -1,0 +1,33 @@
+name: Load test
+
+# The fast CI workflow is deliberately not enough: the process-heavy suites (real runner
+# processes, git worktrees) only miss their deadlines when the machine is busy. This workflow
+# runs the full suite several times at once, the way parallel agent sessions do, and reports
+# the failures a single run doesn't show.
+#
+# Not on pull requests, and not on pushes to main: a load-induced flake here is a flake, not a
+# regression, and a red check on a merge commit would send the factory's revert path after a
+# perfectly good change. It runs nightly and on demand instead.
+#
+# Scheduled workflows are disabled by default in forks: enable this one in Actions, or run it
+# with workflow_dispatch.
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  under-load:
+    name: Full suite under load
+    runs-on: ubuntu-latest
+    # Five rounds of three suites at once: about an hour on a fast runner; fail a hang in two.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/test-under-load.mjs
