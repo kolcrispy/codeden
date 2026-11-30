@@ -42,8 +42,13 @@ function invalidateWorkbench(queryClient: QueryClient, env: EventEnvelope): void
     env.payload.item.kind === "conflict"
   )
     void queryClient.invalidateQueries({ queryKey: ["conflicts"] });
-  if (env.type === "session.created" || env.type === "session.updated")
+  if (env.type === "session.created" || env.type === "session.updated") {
     void queryClient.invalidateQueries({ queryKey: ["project-status"] });
+    // A provider reports its `/` commands as a session update (a commands-only
+    // `agent.session.updated` shows in the session row), so the composer asks again instead
+    // of keeping a list it cached before the provider had reported (a new OMP session).
+    void queryClient.invalidateQueries({ queryKey: ["commands", env.payload.session.id] });
+  }
   if (GITHUB_EVENTS.has(env.type)) void queryClient.invalidateQueries({ queryKey: ["github"] });
   if (env.type === "message.queued" || env.type === "message.dequeued") {
     const id =

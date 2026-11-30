@@ -61,3 +61,36 @@ describe("realtime runner status", () => {
     expect(useConnectionStore.getState().runner).toEqual(runner);
   });
 });
+
+describe("realtime session updates", () => {
+  it("drops the `/` list cached before the provider reported its commands", async () => {
+    const { snapshot, client, push } = await liveClient();
+    const queryClient = new QueryClient();
+    const session = snapshot.sessions[0];
+    if (!session) throw new Error("the mock snapshot has no session");
+    // The composer opened `/` while the provider was still starting: an empty list, cached.
+    const menu = ["commands", session.id];
+    queryClient.setQueryData(menu, []);
+    stop = startRealtime(client, queryClient);
+    await expect
+      .poll(() => queryClient.getQueryData<Snapshot>(snapshotKey)?.seq)
+      .toBe(snapshot.seq);
+
+    // The provider reported its commands: a commands-only `agent.session.updated` reaches the
+    // UI as a domain `session.updated`.
+    push({
+      type: "events",
+      events: [
+        {
+          type: "session.updated",
+          sessionId: session.id,
+          payload: { session },
+          seq: snapshot.seq + 1,
+          ts: new Date().toISOString(),
+        },
+      ],
+    });
+
+    await expect.poll(() => queryClient.getQueryState(menu)?.isInvalidated).toBe(true);
+  });
+});

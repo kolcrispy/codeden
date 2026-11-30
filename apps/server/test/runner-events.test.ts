@@ -79,6 +79,20 @@ describe("runner event mapping", () => {
     ]);
   });
 
+  it("announces the `/` commands a provider reports, so the composer can refresh", () => {
+    const done = ingest({
+      kind: "agent",
+      sessionId: "s1",
+      event: {
+        type: "session.updated",
+        commands: [{ name: "compact", description: "Compact the conversation" }],
+      },
+    });
+    // A commands-only update changes nothing the session row shows, but the UI still needs a
+    // domain `session.updated` to drop the `/` list it cached before the provider reported.
+    expect(done.events.map((e) => e.type)).toEqual(["agent.session.updated", "session.updated"]);
+  });
+
   it("records checkpoints for diffs", () => {
     ingest({
       kind: "checkpoint.created",
