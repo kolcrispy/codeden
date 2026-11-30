@@ -86,6 +86,11 @@ export const Notice = z.discriminatedUnion("type", [
       kind: InboxItemKind,
       question: z.string(),
       /**
+       * Labels the question offers (`Approve`, `Deny`, ...), so the PM answers with one the
+       * first time instead of making the agent ask again. Empty for approvals and free text.
+       */
+      options: z.array(z.string()).default([]),
+      /**
        * The MCP server whose form this question is (an elicitation): it waits for the user,
        * like an approval, and the PM can't answer it.
        */

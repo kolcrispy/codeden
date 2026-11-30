@@ -43,10 +43,10 @@ import { type HeldMessage, LoopGuard, type MessageOrigin, turnOriginsIn } from "
 import { ProjectNotes } from "./notes";
 import {
   deriveNotices,
-  formServerOf,
   isRepeatFailure,
   type NoticeDraft,
   NoticeStore,
+  questionOf,
 } from "./notices";
 import {
   type AutomationPort,
@@ -460,7 +460,7 @@ export class OrchestrationService {
             finalMessage: (sessionId, turnId) =>
               finalAssistantMessage(this.deps.db, sessionId, turnId),
             turnKind: (sessionId, turnId) => this.deps.repo.turn(sessionId, turnId)?.kind,
-            mcpServer: (sessionId, itemId) => formServerOf(this.deps.repo, sessionId, itemId),
+            question: (sessionId, itemId) => questionOf(this.deps.repo, sessionId, itemId),
           }),
           ...deriveGithubNotices(events, session, this.deps.trustedAuthors),
         ];

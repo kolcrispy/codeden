@@ -99,7 +99,7 @@ describe("answer_question", () => {
     });
   });
 
-  it("refuses approvals, other projects', user-started and answered items", async () => {
+  it("refuses approvals, other projects' and user-started items; a second answer is a no-op", async () => {
     const answer = (inboxItemId: string, projectId = h.projectId) =>
       call("pm", "answer_question", { inboxItemId, answer: "yes" }, PM, projectId);
 
@@ -127,7 +127,7 @@ describe("answer_question", () => {
 
     expect((await answer(question.id)).isError).toBe(false);
     const again = await answer(question.id);
-    expect(again.isError).toBe(true);
+    expect(again.isError).toBe(false);
     expect(again.text).toMatch(/already/i);
     expect((await answer("inbox:nope")).isError).toBe(true);
   });
@@ -151,6 +151,7 @@ describe("answer_question", () => {
           inboxItemId: "inbox:s1:ask-1",
           kind: "question",
           question: "Zod or Valibot?",
+          options: [],
         },
       },
     ]);

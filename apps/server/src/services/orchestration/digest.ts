@@ -285,8 +285,10 @@ function noticeDetail(n: Notice): string {
   switch (n.type) {
     case "session.finished":
       return ` · ${n.data.workKey} · session ${short(n.data.sessionId)}${n.data.summary ? ` · "${clipKeepingEnd(n.data.summary)}"` : ""}`;
-    case "session.needs_input":
-      return ` · ${n.data.kind}: ${quote(n.data.question, 200)} (${needsInputNote(n.data)})`;
+    case "session.needs_input": {
+      const options = (n.data.options ?? []).map((label) => quote(label, 60)).join(", ");
+      return ` · ${n.data.kind}: ${quote(n.data.question, 200)}${options ? ` · options: ${options}` : ""} (${needsInputNote(n.data)})`;
+    }
     case "session.failed":
       return ` · ${n.data.workKey} · ${quote(n.data.error, 200)}`;
     case "pr.opened":

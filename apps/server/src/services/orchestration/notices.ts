@@ -2,6 +2,7 @@ import {
   type AgentEventOf,
   type AutomationRun,
   type InboxItem,
+  type ItemOf,
   inboxAttempts,
   type ListNoticesQuery,
   type Notice,
@@ -10,7 +11,21 @@ import {
   type Session,
   type TurnKind,
 } from "@codeden/contracts";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { notices } from "../../db/schema-orchestration";
 import type { EventStore } from "../../events/store";
@@ -37,18 +52,18 @@ export interface NoticeLookup {
   finalMessage(sessionId: string, turnId: string): string | null;
   /** What a turn was for (`Turn.kind`): a compaction finishes no work. Absent: work. */
   turnKind?(sessionId: string, turnId: string): TurnKind | null | undefined;
-  /** The MCP server whose form a transcript item is (an elicitation), if it is one. */
-  mcpServer?(sessionId: string, itemId: string): string | undefined;
+  /** The question a transcript item holds, when it is a `user_question`. */
+  question?(sessionId: string, itemId: string): ItemOf<"user_question"> | undefined;
 }
 
-/** {@link NoticeLookup.mcpServer} over the session transcripts. */
-export function formServerOf(
+/** {@link NoticeLookup.question} over the session transcripts. */
+export function questionOf(
   repo: Pick<SessionRepo, "item">,
   sessionId: string,
   itemId: string,
-): string | undefined {
+): ItemOf<"user_question"> | undefined {
   const item = repo.item(sessionId, itemId)?.item;
-  return item?.kind === "user_question" ? item.mcpServer : undefined;
+  return item?.kind === "user_question" ? item : undefined;
 }
 
 const clip = (text: string, max = 300) =>
@@ -140,10 +155,13 @@ export function deriveNotices(events: RawEventEnvelope[], lookup: NoticeLookup):
       const s = agentSession(item.sessionId);
       if (!s) continue;
       if (item.kind === "question" || item.kind === "approval") {
-        const mcpServer =
+        const asked =
           item.kind === "question" && item.itemId
-            ? lookup.mcpServer?.(s.id, item.itemId)
+            ? lookup.question?.(s.id, item.itemId)
             : undefined;
+        const options = [
+          ...new Set(asked?.questions.flatMap((q) => q.options.map((o) => o.label)) ?? []),
+        ];
         out.push({
           wake: wakesPm(s),
           notice: {
@@ -158,7 +176,8 @@ export function deriveNotices(events: RawEventEnvelope[], lookup: NoticeLookup):
               inboxItemId: item.id,
               kind: item.kind,
               question: item.title,
-              ...(mcpServer ? { mcpServer } : {}),
+              options,
+              ...(asked?.mcpServer ? { mcpServer: asked.mcpServer } : {}),
             },
           },
         });
@@ -218,6 +237,15 @@ export function deriveNotices(events: RawEventEnvelope[], lookup: NoticeLookup):
   return out;
 }
 
+/**
+ * A `session.needs_input` notice is deliverable only while its inbox item is open: the user
+ * may answer before the PM's next turn, and a closed question must not be re-notified.
+ */
+const notStale = or(
+  ne(notices.type, "session.needs_input"),
+  sql`exists (select 1 from inbox_items where inbox_items.id = json_extract(${notices.notice}, '$.data.inboxItemId') and inbox_items.status = 'open')`,
+);
+
 /** Stored notices (§8.2): created through `notice.created`, delivered through `notice.delivered`. */
 export class NoticeStore {
   constructor(
@@ -262,6 +290,7 @@ export class NoticeStore {
           eq(notices.target, target),
           isNull(notices.deliveredAt),
           projectId === null ? undefined : eq(notices.projectId, projectId),
+          notStale,
           or(isNull(notices.notBefore), lte(notices.notBefore, new Date().toISOString())),
         ),
       )

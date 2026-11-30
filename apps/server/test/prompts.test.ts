@@ -423,6 +423,7 @@ describe("notices for the PM", () => {
       inboxItemId: `i-${kind}`,
       kind,
       question: "Which redirect target?",
+      options: [],
     },
   });
 

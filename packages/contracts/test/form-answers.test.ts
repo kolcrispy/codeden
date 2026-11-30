@@ -91,6 +91,7 @@ describe("form answers", () => {
         inboxItemId: "inbox:s1:q",
         kind: "question",
         question: "deploy asks: Where should I deploy?",
+        options: ["Staging", "Production"],
         mcpServer: "deploy",
       },
     };
