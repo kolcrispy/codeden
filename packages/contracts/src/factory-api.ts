@@ -853,7 +853,11 @@ export const FactoryStats = z.object({
 });
 export type FactoryStats = z.infer<typeof FactoryStats>;
 
-/** Merge-check results of one item with a PR. */
+/**
+ * Merge-check results of one item with a PR, every recorded check: the factory panel's view.
+ * `factory_status` returns these only with `verbose: true`; by default it asks for
+ * `FactoryMergeCheckSummary`, so a routine status check doesn't read every check's detail.
+ */
 export const FactoryMergeChecks = z.object({
   itemId: Id,
   prNumber: z.int().positive(),
@@ -864,6 +868,21 @@ export const FactoryMergeChecks = z.object({
   verdict: ReviewVerdict.shape.verdict.nullable(),
 });
 export type FactoryMergeChecks = z.infer<typeof FactoryMergeChecks>;
+
+/**
+ * One item's merge checks, compacted for `factory_status` unless it is called with `verbose`:
+ * where its pull request stands without every check's detail and timestamp.
+ */
+export const FactoryMergeCheckSummary = z.object({
+  itemId: Id,
+  title: z.string(),
+  pr: z.int().positive(),
+  /** The review verdict so far; null before a reviewer recorded one. */
+  verdict: ReviewVerdict.shape.verdict.nullable(),
+  /** Names of the checks that failed; empty when none did (or none ran yet). */
+  failing: z.array(MergeCheckName),
+});
+export type FactoryMergeCheckSummary = z.infer<typeof FactoryMergeCheckSummary>;
 
 /**
  * The work-in-progress limit right now (`FactoryTuning.maxOpenPrs`): while `holding`, the

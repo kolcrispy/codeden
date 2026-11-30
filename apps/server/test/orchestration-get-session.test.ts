@@ -38,6 +38,23 @@ describe("get_session and session id prefixes", () => {
     await waitUntil(async () =>
       (await h.detail(id)).session.status === "idle" ? true : undefined,
     );
+
+    // The Fake provider saves its own suggestions at the end of the turn; the agent's call
+    // replaces them as the latest saved follow-ups.
+    const saved = await call(
+      "agent",
+      "suggest_followups",
+      { suggestions: ["Add tests for the empty input", "Document the flag"] },
+      id,
+      h.projectId,
+    );
+    expect(saved.isError).toBe(false);
+    const withFollowups = await call("pm", "get_session", { sessionId: id }, PM, h.projectId);
+    expect(JSON.parse(withFollowups.text).followups).toEqual([
+      { prompt: "Add tests for the empty input", source: "agent", status: "completed" },
+      { prompt: "Document the flag", source: "agent", status: "completed" },
+    ]);
+
     void call(
       "agent",
       "ask_user",
@@ -103,6 +120,8 @@ describe("get_session and session id prefixes", () => {
     expect(ambiguous.text).toMatch(/more than one/i);
     const exact = await call("pm", "get_session", { sessionId: twin("1").id }, PM, h.projectId);
     expect(exact.isError).toBe(false);
+    // A session that never ran a turn saved none: an empty list, not a missing field.
+    expect(JSON.parse(exact.text).followups).toEqual([]);
     const short = await call("pm", "get_session", { sessionId: "abc" }, PM, h.projectId);
     expect(short.isError).toBe(true);
     const elsewhere = await call(

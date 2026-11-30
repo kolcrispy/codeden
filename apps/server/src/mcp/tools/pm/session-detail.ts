@@ -14,7 +14,7 @@ const MESSAGE_LIMIT = 8_000;
 export const getSession = defineTool({
   name: "get_session",
   description:
-    "One of this project's agent sessions in detail: status, progress and result, its last message in full, and the questions and approvals it is waiting on with their inbox ids (answer questions with answer_question; approvals and MCP servers' forms, marked with `mcpServer`, wait for the user). Takes the full session id or a unique prefix of at least 6 characters, as updates and the status digest show them.",
+    "One of this project's agent sessions in detail: status, progress and result, its last message in full, its saved follow-up prompts (`followups`, with where they came from and their state), and the questions and approvals it is waiting on with their inbox ids (answer questions with answer_question; approvals and MCP servers' forms, marked with `mcpServer`, wait for the user). Takes the full session id or a unique prefix of at least 6 characters, as updates and the status digest show them.",
   roles: ["pm"],
   scope: "project",
   alwaysLoad: true,
@@ -22,6 +22,7 @@ export const getSession = defineTool({
   handler: async ({ sessionId }, { services, projectId }) => {
     const session = agentSessionOf(services, sessionId, projectId);
     const last = lastAssistantMessage(services.db, session);
+    const saved = services.sessionRepo.latestFollowups(session);
     const waitingOn = services.inbox
       .list({ sessionId: session.id })
       .filter((i) => i.kind === "question" || i.kind === "approval")
@@ -48,6 +49,15 @@ export const getSession = defineTool({
       session: compactSession(session),
       lastMessage:
         last && last.length > MESSAGE_LIMIT ? `…${last.slice(-MESSAGE_LIMIT)}` : (last ?? null),
+      // Saved suggestions (suggest_followups, or the utility model's fallback), oldest first;
+      // an empty list when the session saved none.
+      followups:
+        saved?.suggestions.map((s) => ({
+          prompt: s.prompt,
+          ...(s.label === undefined ? {} : { label: s.label }),
+          source: saved.source,
+          status: saved.status,
+        })) ?? [],
       waitingOn,
     };
   },
