@@ -48,6 +48,8 @@ Node 24+ and pnpm 10 (`corepack enable`).
 | `pnpm db:generate` | Generate a Drizzle migration after editing a table file `apps/server/src/db/schema-*.ts` (`schema.ts` is the barrel that re-exports them). The snapshots must stay one chain (`apps/server/test/migration-chain.test.ts` checks it): if `main` gained a migration since you generated yours, delete your migration's folder after rebasing and run `pnpm db:generate` again so yours sits on top. Don't use `--ignore-conflicts`, which writes a merge snapshot with two parents. To repair a fork that already reached `main`, change only the newer snapshots (their `prevIds`, and add the other branch's entities to `ddl`), never a shipped `migration.sql`, then check that `pnpm db:generate` reports no changes and `pnpm --filter @codeden/server exec drizzle-kit check` passes |
 | `node apps/cli/dist/cli.js --home <dir>` | Run the built CLI (`doctor`, `update`, `stop`, `--port`, `--no-open`). A repository build never switches versions; self-update is tested with the fake registry in `apps/cli/test/support/` |
 
+Building the desktop app from the checkout (`desktop:dev`, `desktop:build`, `desktop:dist`), the unpacked executable, the same-version overwrite and stopping the runner: `docs/desktop.md#building-from-the-checkout`.
+
 ## Conventions
 
 - **Contracts first.** Any new message, event, entity or setting is added to `packages/contracts` (with JSDoc and a round-trip test) before it is used. Validate at boundaries with the shared schemas.
@@ -78,11 +80,9 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 ### Domain docs
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### Repo ops
+Fork sync, the intended GitHub settings and why fork releases are dry runs: `docs/agents/repo-ops.md`.
+
 ## Releasing
 
-The published package is `apps/cli` (`codeden` on npm). `.github/workflows/release.yml` builds, tests, checks versions, publishes and creates a GitHub Release.
-
-1. **Actions > Release > Run workflow** on `main`, and pick **patch**, **minor** or **major**. The workflow runs `scripts/release/bump-version.mjs`, which bumps `apps/cli/package.json`, `apps/desktop/package.json` and `SOURCE_VERSION` in `packages/contracts/src/version.ts` (a test keeps them in sync), assembles the fragments in `changes/` into the new version's section of `CHANGELOG.md` (grouped by section) and deletes them, staging the removal. After typecheck, lint, tests and the build pass, it pushes a `chore(release): X.Y.Z` commit to `main` with its `vX.Y.Z` tag in one atomic push, then releases. Add a fragment in `changes/` as changes land; `pnpm changelog:preview` prints the section the next release would add and changes nothing.
-2. Pushing a `vX.Y.Z` tag yourself still releases: run `node scripts/release/bump-version.mjs <patch|minor|major>` and commit what it changed and staged, then tag. The tag must match the package version or the workflow fails.
-3. The workflow publishes with `npm publish --provenance --access public` using **npm Trusted Publishing** (OIDC): the `codeden` package on npmjs.com trusts `leonvanzyl/codeden` + `release.yml`, so no token secret is needed. It then creates the GitHub Release as a **draft** with the packed `.tgz`. Provenance requires a public repository. A `desktop` matrix job (Windows, macOS, Linux) then builds the desktop installers and attaches them with the updater metadata (`latest*.yml`, blockmaps) to the same release, and a final `publish` job makes the release public once all three are attached (desktop apps read the latest published release, so they never see one without its update files; if a desktop job fails, re-run it and the release publishes when everything has succeeded). Signing is optional: repository secrets `CSC_LINK`/`CSC_KEY_PASSWORD` (Windows .pfx or macOS Developer ID .p12) and `APPLE_ID`/`APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID` (notarization); without them the installers are unsigned, and unsigned macOS builds can't update themselves.
-4. To rehearse, pick **dry-run** instead: it builds and packs and uploads the tarball and installers as artifacts, without changing the version or publishing. Preview the changelog section locally with `pnpm changelog:preview`.
+See `docs/agents/releasing.md` for the runbook: the version bump, tag, atomic push, npm Trusted Publishing, the desktop matrix and the dry run. Fork releases are dry-run only; see `docs/agents/repo-ops.md`.
