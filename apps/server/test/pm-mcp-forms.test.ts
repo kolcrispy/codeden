@@ -16,7 +16,7 @@ import { ToolError } from "../src/mcp/define";
 import { answerQuestion } from "../src/mcp/tools/pm/questions";
 import { InboxService } from "../src/services/inbox-service";
 import { renderNotices } from "../src/services/orchestration/digest";
-import { deriveNotices, formServerOf } from "../src/services/orchestration/notices";
+import { deriveNotices, questionOf } from "../src/services/orchestration/notices";
 import { SessionRepo } from "../src/services/sessions/repo";
 import { sampleSession } from "./helpers";
 import { removeTree } from "./support/remove-tree";
@@ -116,7 +116,7 @@ describe("the PM and MCP servers' forms", () => {
     deriveNotices(events, {
       session: (id) => repo.find(id)?.session,
       finalMessage: () => null,
-      mcpServer: (sessionId, itemId) => formServerOf(repo, sessionId, itemId),
+      question: (sessionId, itemId) => questionOf(repo, sessionId, itemId),
     }).filter((d) => d.notice.type === "session.needs_input");
 
   beforeEach(() => {

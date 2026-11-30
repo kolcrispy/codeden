@@ -14,7 +14,7 @@ import { questionItem } from "../shared/session-items";
 export const answerQuestion = defineTool({
   name: "answer_question",
   description:
-    "Answer a question one of this project's agent sessions asked (an open inbox item of kind 'question', named in a 'needs input' update), when its brief, your notes, the vision or a sensible default settles it. The agent gets the answer at once (or as its next message) and the inbox item closes as answered by you. Approvals, MCP servers' forms, and questions from sessions the user started, stay with the user.",
+    "Answer a question one of this project's agent sessions asked (an open inbox item of kind 'question', named in a 'needs input' update), when its brief, your notes, the vision or a sensible default settles it. When the question offers options, answer with one of their labels: free text makes the agent ask again. The agent gets the answer at once (or as its next message) and the inbox item closes as answered by you. An item that is already resolved is a no-op. Approvals, MCP servers' forms, and questions from sessions the user started, stay with the user.",
   roles: ["pm"],
   scope: "project",
   alwaysLoad: true,
@@ -24,12 +24,17 @@ export const answerQuestion = defineTool({
       .string()
       .min(1)
       .max(10_000)
-      .describe("Your answer: an option's label or free text, with a short reason"),
+      .describe(
+        "An option's label when the question offers options, else free text; add a short reason",
+      ),
   }),
   handler: async ({ inboxItemId, answer }, { services, projectId }) => {
     const item = services.inbox.find(inboxItemId);
     if (!item) throw new ToolError(`No inbox item ${inboxItemId}`);
-    if (item.status !== "open") throw new ToolError(`That question was already ${item.status}`);
+    // Already closed (the user answered, or the session withdrew it): nothing left to do.
+    if (item.status !== "open") {
+      return `That question is already ${item.status}; nothing to answer.`;
+    }
     if (item.kind !== "question") {
       throw new ToolError(
         item.kind === "approval"
@@ -50,9 +55,21 @@ export const answerQuestion = defineTool({
         `This is a form from the ${asked.mcpServer} MCP server: its answers go to that server as data, so like an approval it stays with the user. Leave it open; the agent waits for the user.`,
       );
     }
+    // A question with options only takes one of them: free text makes the agent ask again.
+    const labels = [
+      ...new Set(asked?.questions.flatMap((q) => q.options.map((o) => o.label)) ?? []),
+    ];
+    const chosen = new Map<string, string>();
+    const wanted = answer.trim().toLowerCase();
+    for (const q of asked?.questions ?? []) {
+      if (q.options.length === 0) continue;
+      const pick = q.options.find((o) => o.label.trim().toLowerCase() === wanted);
+      if (!pick) throw new ToolError(`Answer with one of its options: ${labels.join(", ")}.`);
+      chosen.set(q.id, pick.label);
+    }
     // Every question of the item gets the answer (an `ask_user` question has one, `q1`).
     const ids = asked?.questions.map((q) => q.id) ?? ["q1"];
-    const answers = Object.fromEntries(ids.map((id) => [id, [answer]]));
+    const answers = Object.fromEntries(ids.map((id) => [id, [chosen.get(id) ?? answer]]));
     await services.sessions.respond(
       session.id,
       { requestId: item.requestId, response: { kind: "answer", answers } },
