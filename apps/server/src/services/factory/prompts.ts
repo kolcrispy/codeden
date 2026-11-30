@@ -284,6 +284,10 @@ export const CI_IS_AUTHORITATIVE = [
   "Red CI whose failing checks also fail on the default branch (CI there is red too) isn't caused by the pull request, so it is no cause on its own: the factory holds the merge until the default branch is green and runs the pull request's CI again.",
 ].join("\n");
 
+/** Provider work touches every place CodeDen lists its providers (#47). */
+const PROVIDER_DOCS_RULE =
+  "A change that adds or changes a provider, or its capabilities, must check every provider enumeration (AGENTS.md, docs/orchestration.md, docs/workbench.md, docs/security.md) stays true.";
+
 /** One verdict per review, but a call rejected for invalid input never counts as it. */
 const SUBMIT_REVIEW_RETRY =
   "If the call is rejected for invalid input, nothing was recorded: fix what the error names and call it again. Once a verdict is recorded, don't submit another.";
@@ -324,6 +328,7 @@ export function reviewerPrompt(
     lessons.lessons.length > 0 ? ["", lessonsBlock(lessons.lessons)].join("\n") : "",
     "",
     read,
+    PROVIDER_DOCS_RULE,
     FOREGROUND_COMMANDS,
     NON_INTERACTIVE_COMMANDS,
     `Judge: ${REVIEW_FOCUS[type]} Does it fit the vision and stay out of its out-of-scope list and protected areas? Are there tests that prove the behaviour (or are none needed)? Any security problems (injection, secrets, unsafe input, risky dependencies)?`,
