@@ -23,6 +23,8 @@ export interface ProjectStatusInput {
   project: Project;
   /** Running or queued agent work (role sessions already excluded). */
   work: WorkSummary[];
+  /** The runner's providers and whether each can take new work, from the last check. */
+  providers?: ProjectStatus["providers"];
   scheduled: ScheduledRun[];
   inbox: InboxItem[];
   /** `session.finished` / `session.failed` notices of the last day, newest first. */
@@ -68,6 +70,7 @@ export function buildProjectStatus(input: ProjectStatusInput): ProjectStatus {
     },
     running: input.work.filter((w) => w.status !== "queued"),
     queued: input.work.filter((w) => w.status === "queued"),
+    providers: input.providers ?? [],
     scheduled: input.scheduled.slice(0, 5),
     inbox: {
       open: input.inbox.length,
@@ -95,6 +98,14 @@ function factoryLine(f: ProjectStatus["factory"]): string | null {
     return "Factory: stopped (a kill switch is on; the user resumes it)";
   if (f.loopState === "paused") return "Factory: paused (see factory_status for the reason)";
   return null;
+}
+
+/** "Providers: claude: not launchable, fix: `…`; omp: ready" (no line while nothing is loaded). */
+function providersLine(providers: ProjectStatus["providers"]): string | null {
+  if (providers.length === 0) return null;
+  const state = (p: ProjectStatus["providers"][number]) =>
+    p.runnable ? (p.checked ? "ready" : "not checked yet") : (p.message ?? "not ready");
+  return `Providers: ${providers.map((p) => `${p.id}: ${state(p)}`).join("; ")}`;
 }
 
 /** Work keys running in more than one project at once (cross-project view). */
@@ -163,6 +174,8 @@ function projectLines(s: ProjectStatus, now: number, indent = ""): string[] {
   const push = (line: string) => lines.push(`${indent}${line}`);
   const factory = factoryLine(s.factory);
   if (factory) push(factory);
+  const providers = providersLine(s.providers);
+  if (providers) push(providers);
   push(s.running.length ? `Running (${s.running.length}):` : "Running: none");
   for (const w of s.running) push(workLine(w, now));
   if (s.queued.length) {

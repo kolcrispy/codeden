@@ -367,6 +367,7 @@ describe("finish current work, then stop (#286)", () => {
       project: { id: "p1", name: "Shop", kind: "github", mode: "software_factory" },
       running: [],
       queued: [],
+      providers: [],
       scheduled: [],
       inbox: { open: 0, items: [] },
       recent: [],

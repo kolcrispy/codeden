@@ -52,7 +52,7 @@ async function listedStates(): Promise<string[]> {
 const START_SESSION_HEAD =
   "Provider id. Leave it out to use the project's default provider when it is ready, else the default provider for agents in Settings when it is ready (when that is auto, the first ready provider in a fixed order); when none of them is ready, the call is refused with this list. Loaded providers when this list was made: ";
 const START_SESSION_TAIL =
-  ". An id that isn't loaded is refused while the runner is connected. A provider you name isn't checked for readiness: on one that isn't ready the session is created and then fails to start or fails its first turn, so pick one that is ready. The states are from the last check and may have changed since.";
+  ". An id that isn't loaded is refused while the runner is connected, and so is one that isn't ready: the call returns this list and creates no session. The states are from the last check and may have changed since.";
 
 describe("start_session's provider parameter", () => {
   it("lists the loaded providers and whether each is ready", async () => {
@@ -81,6 +81,7 @@ describe("start_session's provider parameter", () => {
     env = createFactoryEnv({
       providers: [
         "broken",
+        "shim",
         "old",
         "signedout",
         "limited",
@@ -97,6 +98,15 @@ describe("start_session's provider parameter", () => {
       loggedIn: null,
       issues: [
         { code: "broken_install", message: "points at a missing package", fix: fix("install") },
+      ],
+    };
+    env.detected.shim = {
+      issues: [
+        {
+          code: "launch_unsupported",
+          message: "Claude Code is a shell shim",
+          fix: { kind: "install", command: "x install" },
+        },
       ],
     };
     env.detected.old = {
@@ -142,6 +152,7 @@ describe("start_session's provider parameter", () => {
 
     expect(await listedStates()).toEqual([
       "`broken`: not installed, fix: `x install`",
+      "`shim`: not launchable, fix: `x install`",
       "`old`: too old (0.36.0, needs 0.68.0+), fix: `x upgrade`",
       "`signedout`: not signed in, fix: `x login`",
       `\`limited\`: at its usage limit${untilText(resets)}`,

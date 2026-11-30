@@ -89,6 +89,11 @@ export interface OrchestrationDeps {
   timezone?: () => string;
   /** Ids of the providers ready for new work (installed, signed in), for a role's fallback. */
   readyProviders?: () => Promise<string[]>;
+  /**
+   * The runner's providers and whether each can take new work, from the last check: the status
+   * digest's provider line. The factory answers it.
+   */
+  providers?: () => ProjectStatus["providers"];
   /** The factory loop of a project, for the status digest (null outside the factory modes). */
   factoryLoop?: (projectId: string) => ProjectStatus["factory"];
   options?: OrchestrationOptions;
@@ -239,6 +244,7 @@ export class OrchestrationService {
       work: this.deps.repo
         .activeWork(projectId)
         .filter((w) => !(w.sessionId && roleIds.has(w.sessionId))),
+      providers: this.deps.providers?.() ?? [],
       scheduled: this.automation.listScheduledRuns(projectId, 5),
       inbox: this.deps.inbox.list({ projectId }),
       outcomes: this.notices.recent(projectId, ["session.finished", "session.failed"], dayAgo()),

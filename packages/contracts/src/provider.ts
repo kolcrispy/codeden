@@ -154,6 +154,11 @@ export const ProviderIssue = z.object({
     "not_logged_in",
     "login_expiring",
     "version_unsupported",
+    /**
+     * Installed and runnable from a shell, but not in the shape the adapter's sessions launch
+     * (e.g. a Windows `.cmd` shim the SDK cannot point at): new sessions fail at start.
+     */
+    "launch_unsupported",
     "detect_failed",
   ]),
   message: z.string(),

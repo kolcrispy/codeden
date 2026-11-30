@@ -151,6 +151,19 @@ export class FactorySessions {
    */
   async choices(): Promise<ProviderChoice[]> {
     const checked = await this.deps.availability.ensureDetected();
+    return this.listChoices(checked);
+  }
+
+  /**
+   * `choices` from the last detection, without waiting for a new one (it starts one in the
+   * background): for status digests, where a tick can't wait.
+   */
+  choicesNow(): ProviderChoice[] {
+    this.deps.availability.refresh();
+    return this.listChoices(this.deps.availability.hasDetected());
+  }
+
+  private listChoices(checked: boolean): ProviderChoice[] {
     return this.deps.runner.providers().map((p) => ({
       id: p.id,
       name: p.displayName,

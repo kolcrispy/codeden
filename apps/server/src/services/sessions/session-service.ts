@@ -99,6 +99,9 @@ const FLUSHABLE = new Set(["idle", "interrupted", "failed"]);
 /** Final outcomes a stop never rewrites: the session's status keeps saying what happened. */
 const FINISHED = new Set(["completed", "failed", "stopped"]);
 
+/** Whether a provider can take new work now, as the factory's availability reports it. */
+type ProviderRunnableNow = (provider: string) => { runnable: boolean; message: string | null };
+
 /**
  * Agent sessions: start (with the §8.4 conflict check), messages, steering, interrupts,
  * approvals and stop. Starts return immediately; the runner work happens in the background
@@ -122,12 +125,25 @@ export class SessionService {
    * waits in the queue, which moves on with the rest, instead of starting a turn on it.
    */
   private readonly retiring = new Set<string>();
+  /**
+   * Why a provider can't take new work now (the factory's availability). Wired after
+   * construction: the factory needs this service, so it can't be a constructor dependency.
+   */
+  private providerRunnable: ProviderRunnableNow | undefined;
 
   constructor(private readonly deps: SessionServiceDeps) {
     this.holds = new OutboxHolds({
       retryMs: deps.outboxRetryMs,
       onRetry: (id) => void this.flushOutbox(id).catch(() => undefined),
     });
+  }
+
+  /**
+   * Refuse new sessions on providers that can't take new work now (§10.1): the factory's
+   * availability, wired once both exist. Nothing is checked while the runner is disconnected.
+   */
+  setProviderRunnable(check: ProviderRunnableNow): void {
+    this.providerRunnable = check;
   }
 
   setInputDecorator(fn: InputDecorator): void {
@@ -246,6 +262,8 @@ export class SessionService {
 
     const queued = queuedBehind.length > 0;
     const session = this.buildSession(req, project, { purpose, workKey, scope, queued });
+    // Before anything exists: a provider that can't open or continue sessions now (§10.1).
+    this.assertProviderRunnable(session.provider);
     const meta: StoredStartMeta = {
       workspaceMode: workspace.mode,
       workspaceFallback: null,
@@ -772,8 +790,28 @@ export class SessionService {
       return req.provider;
     }
     const configured = this.configuredProvider(req.role, projectDefault);
-    if (configured) return configured;
-    return autoOrder(available)[0] ?? "claude";
+    if (configured && this.providerReady(configured)) return configured;
+    const order = autoOrder(available);
+    const ready = order.find((id) => this.providerReady(id));
+    // None ready: the configured one (or auto's first) says why the start is refused.
+    return ready ?? configured ?? order[0] ?? "claude";
+  }
+
+  /** Whether new work can start on `provider` now; nothing is known while disconnected. */
+  private providerReady(provider: string): boolean {
+    if (!this.deps.runner.isConnected() || !this.providerRunnable) return true;
+    return this.providerRunnable(provider).runnable;
+  }
+
+  /** Refuse a start on a provider detection says can't take new work, before the session exists. */
+  private assertProviderRunnable(provider: string): void {
+    if (!this.deps.runner.isConnected() || !this.providerRunnable) return;
+    const readiness = this.providerRunnable(provider);
+    if (readiness.runnable) return;
+    throw badRequest(
+      `Provider ${provider} can't start a session now: ${readiness.message ?? "not ready"}. Re-check it in Settings or choose another provider.`,
+      "provider_unavailable",
+    );
   }
 
   /**

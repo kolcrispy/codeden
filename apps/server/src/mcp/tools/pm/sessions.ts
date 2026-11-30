@@ -12,7 +12,11 @@ import {
 import { z } from "zod";
 import { defineTool, ToolError } from "../../define";
 import { agentSessionOf, compactSession, compactWork, projectFor } from "../shared/helpers";
-import { describeProviderParam, fallbackProvider } from "../shared/provider-choices";
+import {
+  assertProviderRunnable,
+  describeProviderParam,
+  fallbackProvider,
+} from "../shared/provider-choices";
 import { assertMayStartOnIssues, issuesNamed } from "./issue-trust";
 
 const ENDED = new Set(["completed", "failed", "stopped"]);
@@ -54,7 +58,7 @@ export const startSession = defineTool({
   describeInput: describeProviderParam(
     "provider",
     "Leave it out to use the project's default provider when it is ready, else the default provider for agents in Settings when it is ready (when that is auto, the first ready provider in a fixed order); when none of them is ready, the call is refused with this list.",
-    "An id that isn't loaded is refused while the runner is connected. A provider you name isn't checked for readiness: on one that isn't ready the session is created and then fails to start or fails its first turn, so pick one that is ready.",
+    "An id that isn't loaded is refused while the runner is connected, and so is one that isn't ready: the call returns this list and creates no session.",
   ),
   input: z.object({
     prompt: z
@@ -92,6 +96,8 @@ export const startSession = defineTool({
       input.conflict?.resolution === "join" || input.conflict?.resolution === "skip";
     const provider =
       named ?? (startsNothing ? undefined : await fallbackProvider(services, project));
+    // A named provider is checked like the fallback: nothing starts on one that can't run now.
+    if (!startsNothing) await assertProviderRunnable(services, provider);
     const issue =
       input.issueNumber && project.kind === "github"
         ? {

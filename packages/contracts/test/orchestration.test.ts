@@ -205,6 +205,7 @@ describe("orchestration contracts (§8)", () => {
       project: { id: "p1", name: "Shop", kind: "github", mode: "assisted" },
       running: [work],
       queued: [],
+      providers: [],
       scheduled: [],
       inbox: { open: 0, items: [] },
       recent: [],
@@ -216,6 +217,9 @@ describe("orchestration contracts (§8)", () => {
     // A status from before the factory line has none; a draining factory round-trips (#286).
     const { factory: _factory, ...old } = status;
     expect(ProjectStatus.parse(old).factory).toBeNull();
+    // One from before the provider line lists none.
+    const { providers: _providers, ...older } = status;
+    expect(ProjectStatus.parse(older).providers).toEqual([]);
     const draining: ProjectStatus = {
       ...status,
       project: { ...status.project, mode: "dark_factory" },

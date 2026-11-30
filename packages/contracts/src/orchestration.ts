@@ -274,6 +274,19 @@ export type ProviderSwitchData = z.infer<typeof ProviderSwitchData>;
 
 // ---------------------------------------------------------------- status digest (§8.4)
 
+/** A provider the runner offers and whether new work can start on it now. */
+export const ProviderReadiness = z.object({
+  id: ProviderId,
+  /** Its name for people ("Claude Code"). */
+  name: z.string(),
+  /** False while no detection has answered: then `runnable` isn't known to be true. */
+  checked: z.boolean(),
+  runnable: z.boolean(),
+  /** One line why it can't take new work, with the fix: "Claude Code is not launchable: …". */
+  message: z.string().nullable(),
+});
+export type ProviderReadiness = z.infer<typeof ProviderReadiness>;
+
 /** A recent outcome of agent work, for digests. */
 export const RecentOutcome = z.object({
   sessionId: Id,
@@ -301,6 +314,11 @@ export const ProjectStatus = z.object({
   running: z.array(WorkSummary),
   /** Work queued behind other work (§8.4 `wait`). */
   queued: z.array(WorkSummary),
+  /**
+   * The runner's providers and whether each can start new work now, from the last check, so the
+   * PM can pick a working one without starting a session to find out.
+   */
+  providers: z.array(ProviderReadiness).default([]),
   /** Next scheduled automation runs. */
   scheduled: z.array(ScheduledRun),
   inbox: z.object({

@@ -73,6 +73,17 @@ export async function detectClaude(opts: ClaudeDetectOptions = {}): Promise<Prov
     });
     return { ...status, installed: true, version, executablePath, ...broken, issues };
   }
+  // `classify` sends .cmd/.bat shims here when they have no Node entry point to unwrap. Running
+  // `claude --version` through cmd.exe works for them, but a session's SDK is pointed at the
+  // file and fails ("Cannot launch ... directly"), so reject them before auth is asked.
+  if (exe.kind === "shell-script") {
+    issues.push({
+      code: "launch_unsupported",
+      message: `Claude Code (\`${exe.path}\`) cannot be launched by CodeDen: it is a shell shim, not the native binary or a Node entry point. Install Claude Code with its native installer or npm, or remove the leftover shim.`,
+      fix: INSTALL,
+    });
+    return { ...status, installed: true, version, executablePath, supported, ...broken, issues };
+  }
   const authRun = await runCommand(exe, ["auth", "status"], { timeoutMs });
   const auth = parseClaudeAuthStatus(authRun.stdout);
   if (auth.loggedIn === false) {

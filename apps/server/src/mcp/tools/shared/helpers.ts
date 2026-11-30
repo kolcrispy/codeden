@@ -84,6 +84,7 @@ export function compactSession(s: Session) {
     startedBy: s.startedBy,
     provider: s.provider,
     model: s.model,
+    autonomy: s.autonomy,
     branch: s.branch,
     issue: s.issue?.number ?? null,
     pr: s.pr ? { number: s.pr.number, state: s.pr.state, url: s.pr.url } : null,

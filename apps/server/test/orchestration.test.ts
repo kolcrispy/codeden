@@ -140,6 +140,7 @@ describe("orchestration (§8): role sessions, digest, tools, notices, conflicts"
     const user = (await items(pmId)).find((r) => r.item.kind === "user_message");
     const text = user?.item.kind === "user_message" ? user.item.input.text : "";
     expect(text).toContain("<codeden_status project=");
+    expect(text).toContain("Providers: fake");
     expect(text).toContain("Running: none");
     expect(text.endsWith("hello pm")).toBe(true);
     const snapshot = Snapshot.parse((await h.api("GET", "/snapshot")).body);

@@ -746,6 +746,14 @@ export class FactoryService {
   }
 
   /**
+   * `providerChoices` from the last detection without waiting for a new one: the status digest's
+   * provider line, which a PM wake can't spend seconds on.
+   */
+  providerChoicesNow(): ProviderChoice[] {
+    return this.ctx.sessions.choicesNow();
+  }
+
+  /**
    * `providerRunnable` for a person's Retry (§11.1): without the factory's back-off after its own
    * sessions failed on the provider, and detected afresh before it says no.
    */

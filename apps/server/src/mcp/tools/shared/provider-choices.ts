@@ -64,6 +64,31 @@ export async function assertProviderLoaded(
 }
 
 /**
+ * Refuse a provider that can't take new work now, naming the loaded providers and their states:
+ * before a session (and its worktree) is created, not after it fails at start. Not checked
+ * while the runner reports no providers (not connected): nothing to check against.
+ */
+export async function assertProviderRunnable(
+  services: AppServices,
+  id: string | null | undefined,
+): Promise<void> {
+  if (!id) return;
+  const choices = await services.factory.providerChoices();
+  if (choices.length === 0) return;
+  const choice = choices.find((c) => c.id === id);
+  if (!choice) {
+    throw new ToolError(
+      `Provider ${id} is not available. Loaded providers: ${providerChoicesList(choices)}.`,
+    );
+  }
+  if (!choice.runnable) {
+    throw new ToolError(
+      `Provider ${labelOf(choice)} can't start a session: ${stateOf(choice)}. Loaded providers: ${providerChoicesList(choices)}.`,
+    );
+  }
+}
+
+/**
  * The provider a PM's `start_session` starts on when it names none: the project's default, else
  * the default for agents in Settings (`auto`: the first ready one in the order `auto` tries
  * them), each only when the runner loaded it and it is ready. Undefined while the runner reports
