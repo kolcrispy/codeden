@@ -46,6 +46,8 @@ export function reduceAgentEvent(
         ...s,
         ...(event.resumeToken !== undefined ? { resumeToken: event.resumeToken } : {}),
         ...(event.model !== undefined ? { model: event.model } : {}),
+        // The effort the agent reports it runs, e.g. after a fallback model switched it.
+        ...(event.effort !== undefined ? { effort: event.effort } : {}),
         ...(event.title !== undefined ? { title: event.title } : {}),
         // The agent left (or entered) plan mode itself, e.g. once its plan was approved.
         ...(event.planMode !== undefined ? { planMode: event.planMode } : {}),

@@ -54,6 +54,16 @@ describe("agent events", () => {
     expect([...covered].sort()).toEqual([...AGENT_EVENT_TYPES].sort());
   });
 
+  it("round-trips the effort a provider reports, including none", () => {
+    const event = { type: "session.updated" as const, effort: "max" as const };
+    expect(roundTrip(AgentEvent, event)).toEqual(event);
+    expect(roundTrip(AgentEvent, { type: "session.updated", effort: null })).toEqual({
+      type: "session.updated",
+      effort: null,
+    });
+    expect(AgentEvent.safeParse({ type: "session.updated", effort: "ultra" }).success).toBe(false);
+  });
+
   it("classifies failed turns, and still reads errors stored before the kind existed", () => {
     expect(ErrorInfo.parse({ message: "boom" })).toEqual({ message: "boom" });
     expect(ErrorInfo.safeParse({ message: "x", kind: "flaky" }).success).toBe(false);

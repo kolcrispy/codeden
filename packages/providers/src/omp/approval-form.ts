@@ -15,9 +15,11 @@ import type {
  * OMP's own tool approval (§11.2). Its extension UI has no approval dialog over ACP, so
  * `requestApproval` falls back to a select whose prompt starts `Allow tool: <tool>`; CodeDen
  * reads that narrow shape as the permission ask it is and decides it with the same policy as
- * `session/request_permission`. It prefers the open tool call OMP reported (paths, command),
- * falls back to a complete target in the prompt, and otherwise leaves the form to the ordinary
- * question path, so an unknown or truncated target still asks.
+ * `session/request_permission`. Commands and file changes prefer the open tool call OMP
+ * reported (paths, command) and a complete target in the prompt, and otherwise leave the form
+ * to the ordinary question path, so an unknown or truncated target still asks. MCP tools
+ * (`mcp__<server>_<tool>`) are judged from the name alone: CodeDen's own servers run without a
+ * question, other servers follow the permission level like any other MCP call.
  */
 interface ToolApproval {
   call: AcpToolState;
@@ -39,6 +41,8 @@ const APPROVAL_KINDS: Record<string, "execute" | "edit" | "delete" | "move"> = {
 };
 
 const APPROVAL_MESSAGE = /^Allow tool: (.+)$/;
+/** OMP's names for MCP tools: `mcp__<server>_<tool>` (`__` when the tool name has `_` too). */
+const MCP_TOOL = /^mcp__./;
 /** OMP's labels for approving just this call; a grant ("Always Approve…") is never chosen. */
 const APPROVE_ONCE: Record<string, true> = { Approve: true, "Approve Once": true };
 const DENY = "Deny";
@@ -53,11 +57,14 @@ function toolApproval(
   if (!host.ctx()) return undefined;
   const message = req.message ?? "";
   const tool = APPROVAL_MESSAGE.exec(message.split("\n", 1)[0]?.trim() ?? "")?.[1]?.trim();
-  if (!tool || !Object.hasOwn(APPROVAL_KINDS, tool)) return undefined;
+  if (!tool || (!Object.hasOwn(APPROVAL_KINDS, tool) && !MCP_TOOL.test(tool))) return undefined;
   const answers = approvalAnswers(req.requestedSchema);
   if (!answers) return undefined;
   const details = approvalDetails(message, host.cwd);
   if (!details.exact) return undefined;
+  if (MCP_TOOL.test(tool)) {
+    return { ...mcpApprovalCall(tool, host), ...answers };
+  }
   const matched = approvalCall(tool, details, host);
   if (!matched) return undefined;
   const kind = matched.call.kind;
@@ -66,6 +73,21 @@ function toolApproval(
   // A command with no readable command line is not something the policy can judge safely.
   if (kind === "execute" && !commandOf(matched.call).trim()) return undefined;
   return { ...matched, ...answers };
+}
+
+/** The MCP call OMP's prompt names, attached to the open tool call when OMP reported it. */
+function mcpApprovalCall(
+  tool: string,
+  host: AcpExtensionHost,
+): { call: AcpToolState; toolItemId?: string } {
+  const open = host.mapper.openTools().filter((call) => call.name === tool);
+  const picked = open.length === 1 ? open[0] : undefined;
+  if (picked) {
+    return { call: picked, toolItemId: host.mapper.toolItemId(picked.toolCallId) };
+  }
+  return {
+    call: { toolCallId: `omp-approval-${randomUUID()}`, name: tool, title: tool, kind: "other" },
+  };
 }
 
 /** The allow-once and deny values of OMP's approval select, or nothing for any other form. */
@@ -274,6 +296,10 @@ async function answerApproval(
   if (!ctx) return { action: "cancel" };
   const { call, toolItemId } = approval;
   const decision = host.policy.decide(call);
+  // CodeDen's own MCP tools run silently, like `session/request_permission`: no decision item.
+  if (decision.kind === "allow" && host.policy.isTrusted(call)) {
+    return { action: "accept", content: { value: approval.allow } };
+  }
   const item = approvalItem(
     call,
     decision,

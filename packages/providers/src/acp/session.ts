@@ -3,7 +3,7 @@ import {
   AGENT_ALLOW_LIST_NOTICE,
   type AgentEvent,
   type AutonomyLevel,
-  type ReasoningEffort,
+  ReasoningEffort,
   type RuntimeResponse,
   type SessionOptions,
   type UserInput,
@@ -13,12 +13,12 @@ import { ApprovalBroker } from "../approvals";
 import { AsyncQueue } from "../async-queue";
 import { explicitModel } from "../util/model";
 import { answerPermission } from "./approvals";
-import { acpMcpServers, agentCan, modelsOf, skippedNotice } from "./config";
+import { acpMcpServers, agentCan, findOption, modelsOf, skippedNotice } from "./config";
 import { exitedOutcome, failedPrompt, stopNotice, stopOutcome } from "./errors";
 import { type AcpExtensionHost, type AcpSessionConfig, extensionHost } from "./extensions";
 import { blockText, promptBlocks, withInstructions } from "./items";
 import { AcpEventMapper } from "./mapper";
-import { type AcpPolicy, policyFor, trustedServers } from "./policy";
+import { type AcpPolicy, policyFor } from "./policy";
 import { startAgent } from "./process";
 import type {
   AcpConfigOption,
@@ -34,6 +34,22 @@ import type {
 import { type AcpRpc, AcpRpcError, METHOD_NOT_FOUND } from "./rpc";
 import { currentMode, openOrLoad, setEffort, setMode, setModel } from "./setup";
 import { AcpSubagents } from "./subagents";
+
+/**
+ * The effort an agent's config options report: one of CodeDen's own levels, or null for
+ * `auto`/`off` (no fixed level). Undefined when the option is missing or names something else.
+ */
+function announcedEffort(
+  options: readonly AcpConfigOption[],
+  category: string | undefined,
+): ReasoningEffort | null | undefined {
+  if (!category) return undefined;
+  const value = findOption(options, category)?.currentValue;
+  if (typeof value !== "string") return undefined;
+  const effort = ReasoningEffort.safeParse(value);
+  if (effort.success) return effort.data;
+  return value === "auto" || value === "off" ? null : undefined;
+}
 
 /**
  * A session on an ACP agent (§7.2): one agent process per CodeDen session, since every session
@@ -54,7 +70,6 @@ export class AcpSession implements ProviderSession {
   private readonly broker: ApprovalBroker;
   private readonly policy: AcpPolicy;
   private readonly mcpServers: string[];
-  private readonly trusted: string[];
   private rpc: AcpRpc | undefined;
   private starting: Promise<AcpRpc> | undefined;
   private info: AcpInitializeResult = {};
@@ -72,6 +87,10 @@ export class AcpSession implements ProviderSession {
   private settingModel: string | undefined;
   private nextModel: string | null | undefined;
   private effort: ReasoningEffort | undefined;
+  /** The effort the agent reports it runs: CodeDen's own change is announced once, not twice. */
+  private reportedEffort: ReasoningEffort | null | undefined;
+  /** The effort CodeDen is setting right now: the agent's echo of it is not news. */
+  private settingEffort: ReasoningEffort | null | undefined;
   private nextEffort: ReasoningEffort | null | undefined;
   private instructions: string | undefined;
   private mode: string | undefined;
@@ -102,7 +121,6 @@ export class AcpSession implements ProviderSession {
       this.events.push(event);
     };
     this.mcpServers = opts.mcpServers.map((s) => s.name);
-    this.trusted = trustedServers(opts);
     const tools = { cwd: opts.cwd, mcpServers: this.mcpServers };
     this.subagents = new AcpSubagents({ sessionId: opts.sessionId, emit, tools });
     const ext = config.spec.extensions;
@@ -496,14 +514,23 @@ export class AcpSession implements ProviderSession {
     }
     if (this.effort && this.config.spec.effortOption) {
       const setup = this.setup;
-      this.setup = await setEffort(
-        rpc,
-        opened.sessionId,
-        setup,
-        this.config.spec.effortOption,
-        this.effort,
-      ).catch(() => setup);
+      this.settingEffort = this.effort;
+      try {
+        this.setup = await setEffort(
+          rpc,
+          opened.sessionId,
+          setup,
+          this.config.spec.effortOption,
+          this.effort,
+        ).catch(() => setup);
+      } finally {
+        this.settingEffort = undefined;
+      }
     }
+    this.reportedEffort = announcedEffort(
+      this.setup.configOptions ?? [],
+      this.config.spec.effortOption,
+    );
     const model = this.model ?? modelsOf(opened.setup)?.current;
     this.reportedModel = model;
     this.events.push({
@@ -554,14 +581,39 @@ export class AcpSession implements ProviderSession {
     if (nextEffort === null) {
       const fallback = this.config.spec.effortDefault;
       if (fallback) {
-        this.setup = await setEffort(rpc, this.acpSession, this.setup, category, fallback);
+        this.settingEffort = null;
+        try {
+          this.setup = await setEffort(rpc, this.acpSession, this.setup, category, fallback);
+        } finally {
+          this.settingEffort = undefined;
+        }
       }
       this.effort = undefined;
+      const announced = announcedEffort(this.setup.configOptions ?? [], category);
+      const applied = announced === undefined ? null : announced;
+      if (applied !== this.reportedEffort) {
+        this.reportedEffort = applied;
+        this.events.push({ type: "session.updated", effort: applied });
+      }
       return;
     }
-    if (nextEffort === this.effort) return;
-    this.setup = await setEffort(rpc, this.acpSession, this.setup, category, nextEffort);
+    // The agent may have left the effort CodeDen chose for a fallback model's own level: compare
+    // with what it reports, so choosing that level again asks the agent rather than being a no-op.
+    if (nextEffort === this.reportedEffort) return;
+    this.settingEffort = nextEffort;
+    try {
+      this.setup = await setEffort(rpc, this.acpSession, this.setup, category, nextEffort);
+    } finally {
+      this.settingEffort = undefined;
+    }
     this.effort = nextEffort;
+    // The agent's echo was CodeDen's own change: report it once, from what the agent now runs.
+    const announced = announcedEffort(this.setup.configOptions ?? [], category);
+    const applied = announced === undefined ? nextEffort : announced;
+    if (applied !== this.reportedEffort) {
+      this.reportedEffort = applied;
+      this.events.push({ type: "session.updated", effort: applied });
+    }
   }
 
   /** `setModel`, marking its `config_option_update` echo so `applyChanges` emits once. */
@@ -600,6 +652,14 @@ export class AcpSession implements ProviderSession {
       const echo = model === this.settingModel;
       this.reportedModel = model;
       if (!echo) this.events.push({ type: "session.updated", model });
+    }
+    // A fallback model can switch the effort as well (OMP's `thought_level`): the bar follows
+    // what the agent reports. CodeDen's own change is announced once by `applyChanges`, not here
+    // from the agent's echo of it.
+    const effort = announcedEffort(options, this.config.spec.effortOption);
+    if (effort !== undefined && effort !== this.reportedEffort && effort !== this.settingEffort) {
+      this.reportedEffort = effort;
+      this.events.push({ type: "session.updated", effort });
     }
     this.config.onSetup?.(this.setup, this.info);
   }
@@ -736,7 +796,6 @@ export class AcpSession implements ProviderSession {
         mapper,
         cwd: this.opts.cwd,
         mcpServers: this.mcpServers,
-        trustedServers: this.trusted,
         ...(ext?.permission
           ? { own: (call) => ext.permission?.(req, call, this.host(sessionIdOf(req))) }
           : {}),

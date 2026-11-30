@@ -149,6 +149,11 @@ describe("threads and turns", () => {
     p.apply("s1", { type: "session.updated", resumeToken: "r-1", model: "m", title: "Hi" });
     expect(p.session()).toMatchObject({ resumeToken: "r-1", model: "m", title: "Hi" });
   });
+
+  it("applies the effort the agent switched to", () => {
+    p.apply("s1", { type: "session.updated", effort: "max" });
+    expect(p.session().effort).toBe("max");
+  });
 });
 
 describe("items", () => {
