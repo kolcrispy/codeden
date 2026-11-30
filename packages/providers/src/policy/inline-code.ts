@@ -97,12 +97,16 @@ const NOT_A_PATH = /^\/\/|:\/\/|^\/\s|[<>|*?"^$\n]|\s{2}/;
 const TEXT_CALLS =
   /(?:\.(?:replace(?:All)?|split|join|startsWith|endsWith|startswith|endswith|includes|indexOf|g?sub|strip\w*|trim\w*)|\b(?:print|puts|echo|console\.\w+))\s*\((?:[^()]|\([^()]*\))*\)/g;
 
+/** A bare `write(path, content)` call, which OMP's eval prelude defines (not `fs.write`). */
+const BARE_WRITE = /(?<![\w.])write\s*\(/;
+
 /**
  * The paths `code` may write: its rooted string literals, when it uses a writing call. Perl's
- * `open(F, '>/x')` names the file after its mode.
+ * `open(F, '>/x')` names the file after its mode. `bareWrite` also counts `write(…)`: the eval
+ * prelude's own helper, which the interpreters' one-liners don't define.
  */
-export function inlineCodeWrites(code: string): string[] {
-  if (!WRITES.test(code)) return [];
+export function inlineCodeWrites(code: string, bareWrite = false): string[] {
+  if (!WRITES.test(code) && !(bareWrite && BARE_WRITE.test(code))) return [];
   const out: string[] = [];
   const read = code.replace(TEXT_CALLS, "");
   for (const match of read.matchAll(LITERAL)) {

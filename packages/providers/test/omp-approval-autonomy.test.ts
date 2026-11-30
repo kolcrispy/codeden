@@ -36,6 +36,24 @@ const approvalForm = (
 
 const answer = () => logged("answer:elicitation/create").at(-1)?.params;
 
+/** OMP's form for `eval`: the language and the code OMP is about to run. */
+const evalApprovalForm = (
+  code: string,
+  language = "javascript",
+  choices: readonly string[] = ["Approve", "Approve for this session", "Deny"],
+): Record<string, unknown> => ({
+  request: "elicitation/create",
+  params: {
+    mode: "form",
+    message: [`Allow tool: eval`, `Language: ${language}`, "Code:", code].join("\n"),
+    requestedSchema: {
+      type: "object",
+      properties: { value: { type: "string", enum: choices } },
+      required: ["value"],
+    },
+  },
+});
+
 /** OMP's form for an MCP tool: `Allow tool: mcp__<server>_<tool>` and the arguments it runs with. */
 const mcpApprovalForm = (
   tool: string,
@@ -282,5 +300,126 @@ describe("oh-my-pi (OMP) tool approval forms", () => {
     expect(completedOf(events, "approval_request")).toMatchObject([
       { status: "declined", decision: "deny", decidedBy: "policy" },
     ]);
+  });
+
+  it.each(["full", "auto"] as const)(
+    "allows an ordinary eval at %s without opening an inbox question",
+    async (autonomy) => {
+      const code = "const total = 6 * 7;\nconsole.log(total);";
+      const { reader } = await open(
+        [
+          toolCall("eval1", "eval", "execute", { language: "js", code }),
+          evalApprovalForm(code),
+          { stopReason: "end_turn" },
+        ],
+        { autonomy },
+      );
+      reader.answer = () => {
+        throw new Error(`${autonomy} must not ask for an ordinary eval`);
+      };
+      const events = await reader.turn("Compute it");
+      expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+      expect(completedOf(events, "approval_request")).toMatchObject([
+        {
+          action: "command",
+          status: "completed",
+          decision: "allow_once",
+          decidedBy: "policy",
+          toolName: "eval",
+        },
+      ]);
+    },
+  );
+
+  it("asks for an eval at Supervised", async () => {
+    const code = "print('hello')";
+    const { reader } = await open(
+      [
+        toolCall("eval1", "eval", "execute", { language: "py", code }),
+        evalApprovalForm(code, "python"),
+        { stopReason: "end_turn" },
+      ],
+      { autonomy: "supervised" },
+    );
+    const asked: ItemOf<"approval_request">[] = [];
+    reader.answer = (item) => {
+      if (item.kind === "approval_request") asked.push(item);
+      return { kind: "approval", decision: "allow_once" };
+    };
+    await reader.turn("Compute it");
+    expect(asked).toMatchObject([{ action: "command", command: code, toolName: "eval" }]);
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+  });
+
+  it.each([
+    [
+      "fs.writeFileSync",
+      (file: string) => `require("node:fs").writeFileSync(${JSON.stringify(file)}, "x");`,
+    ],
+    ["the eval prelude's write", (file: string) => `write(${JSON.stringify(file)}, "x");`],
+  ])("asks at Full when an eval uses %s outside the worktree", async (_label, write) => {
+    const outside = path.join(path.parse(omp.dir).root, "codeden-eval-outside.txt");
+    const code = write(outside);
+    const { reader } = await open(
+      [
+        toolCall("eval1", "eval", "execute", { language: "js", code }),
+        evalApprovalForm(code),
+        { stopReason: "end_turn" },
+      ],
+      { autonomy: "full" },
+    );
+    const asked: ItemOf<"approval_request">[] = [];
+    reader.answer = (item) => {
+      if (item.kind === "approval_request") asked.push(item);
+      return { kind: "approval", decision: "allow_once" };
+    };
+    await reader.turn("Write it");
+    expect(asked).toMatchObject([{ action: "outside_worktree", command: code, toolName: "eval" }]);
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+  });
+
+  it("refuses eval in read-only and in plan mode without asking", async () => {
+    const code = "console.log('hello')";
+    for (const options of [
+      { autonomy: "read_only" as const },
+      { autonomy: "full" as const, planMode: true },
+    ]) {
+      const { reader } = await open(
+        [
+          toolCall("eval1", "eval", "execute", { language: "js", code }),
+          evalApprovalForm(code),
+          { stopReason: "end_turn" },
+        ],
+        options,
+      );
+      reader.answer = () => {
+        throw new Error("read-only and plan mode never ask");
+      };
+      const events = await reader.turn("Compute it");
+      expect(answer()).toEqual({ action: "accept", content: { value: "Deny" } });
+      expect(completedOf(events, "approval_request")).toMatchObject([
+        { status: "declined", decision: "deny", decidedBy: "policy" },
+      ]);
+    }
+  });
+
+  it("leaves an eval form whose code was truncated to the question path", async () => {
+    const code = `${"x".repeat(2000)}[…40ch elided…]`;
+    const { reader } = await open(
+      [
+        toolCall("eval1", "eval", "execute", { language: "js", code }),
+        evalApprovalForm(code),
+        { stopReason: "end_turn" },
+      ],
+      { autonomy: "full" },
+    );
+    const asked: string[] = [];
+    reader.answer = (item) => {
+      asked.push(item.kind);
+      return { kind: "approval", decision: "deny" };
+    };
+    await reader.turn("Compute it");
+    expect(asked).toEqual(["user_question"]);
+    expect(answer()).toEqual({ action: "decline" });
   });
 });

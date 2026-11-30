@@ -10,6 +10,7 @@ import type {
   AcpElicitationSchema,
   AcpElicitationValue,
 } from "../acp/protocol";
+import { str } from "../util/text";
 
 /**
  * OMP's own tool approval (§11.2). Its extension UI has no approval dialog over ACP, so
@@ -17,9 +18,11 @@ import type {
  * reads that narrow shape as the permission ask it is and decides it with the same policy as
  * `session/request_permission`. Commands and file changes prefer the open tool call OMP
  * reported (paths, command) and a complete target in the prompt, and otherwise leave the form
- * to the ordinary question path, so an unknown or truncated target still asks. MCP tools
- * (`mcp__<server>_<tool>`) are judged from the name alone: CodeDen's own servers run without a
- * question, other servers follow the permission level like any other MCP call.
+ * to the ordinary question path, so an unknown or truncated target still asks. `eval` is judged
+ * from the language and code it shows, the way inline code is judged elsewhere; a truncated
+ * code also leaves the question path. MCP tools (`mcp__<server>_<tool>`) are judged from the
+ * name alone: CodeDen's own servers run without a question, other servers follow the permission
+ * level like any other MCP call.
  */
 interface ToolApproval {
   call: AcpToolState;
@@ -29,7 +32,7 @@ interface ToolApproval {
   deny: AcpElicitationValue;
 }
 
-/** Tool names whose approval prompt CodeDen can judge as a command or a file change. */
+/** Tool names whose approval prompt CodeDen can judge as a command, code or a file change. */
 const APPROVAL_KINDS: Record<string, "execute" | "edit" | "delete" | "move"> = {
   bash: "execute",
   shell: "execute",
@@ -38,6 +41,7 @@ const APPROVAL_KINDS: Record<string, "execute" | "edit" | "delete" | "move"> = {
   write: "edit",
   delete: "delete",
   move: "move",
+  eval: "execute",
 };
 
 const APPROVAL_MESSAGE = /^Allow tool: (.+)$/;
@@ -60,6 +64,10 @@ function toolApproval(
   if (!tool || (!Object.hasOwn(APPROVAL_KINDS, tool) && !MCP_TOOL.test(tool))) return undefined;
   const answers = approvalAnswers(req.requestedSchema);
   if (!answers) return undefined;
+  if (tool === "eval") {
+    const details = evalDetails(message);
+    return details ? { ...evalApprovalCall(details, host), ...answers } : undefined;
+  }
   const details = approvalDetails(message, host.cwd);
   if (!details.exact) return undefined;
   if (MCP_TOOL.test(tool)) {
@@ -87,6 +95,76 @@ function mcpApprovalCall(
   }
   return {
     call: { toolCallId: `omp-approval-${randomUUID()}`, name: tool, title: tool, kind: "other" },
+  };
+}
+
+interface EvalDetails {
+  language?: string;
+  code: string;
+}
+
+/** The language and complete code of OMP's `eval` prompt, or none when it can't be read in full. */
+function evalDetails(message: string): EvalDetails | undefined {
+  let language: string | undefined;
+  let lines: string[] | undefined;
+  for (const line of message.split("\n").slice(1)) {
+    if (lines) {
+      lines.push(line);
+      continue;
+    }
+    const found = /^Language: (.*)$/.exec(line);
+    if (found) {
+      language = found[1]?.trim() || undefined;
+      continue;
+    }
+    if (line === "Code:") {
+      lines = [];
+      continue;
+    }
+    // A compact summary (`Code: console.log(…) …`) doesn't carry the whole code.
+    if (/^Code:/.test(line)) return undefined;
+  }
+  const code = lines?.join("\n").trimEnd() ?? "";
+  if (!code.trim() || TRUNCATED.test(code)) return undefined;
+  return { ...(language ? { language } : {}), code };
+}
+
+/** The eval call the prompt gates, attached to the open call when OMP reported the same code. */
+function evalApprovalCall(
+  details: EvalDetails,
+  host: AcpExtensionHost,
+): { call: AcpToolState; toolItemId?: string } {
+  const open = host.mapper.openTools().filter((call) => call.name === "eval");
+  const picked =
+    open.find((call) => str(call.rawInput, "code") === details.code) ??
+    (open.length === 1 ? open[0] : undefined);
+  if (!picked) {
+    return {
+      call: {
+        toolCallId: `omp-approval-${randomUUID()}`,
+        name: "eval",
+        kind: "execute",
+        rawInput: {
+          ...(details.language ? { language: details.language } : {}),
+          code: details.code,
+          command: details.code,
+        },
+      },
+    };
+  }
+  const input = picked.rawInput;
+  return {
+    call: {
+      ...picked,
+      kind: "execute",
+      rawInput: {
+        ...(input && typeof input === "object" && !Array.isArray(input) ? input : {}),
+        ...(details.language ? { language: details.language } : {}),
+        code: details.code,
+        command: details.code,
+      },
+    },
+    toolItemId: host.mapper.toolItemId(picked.toolCallId),
   };
 }
 
