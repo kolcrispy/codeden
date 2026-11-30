@@ -10,6 +10,7 @@ import { checkpoints, sessions } from "../src/db/schema";
 import { ingestRunnerEvent } from "../src/events/ingest";
 import { EventStore } from "../src/events/store";
 import { mergeSetupStep } from "../src/events/workbench-projection";
+import { reportedCommands } from "../src/services/agent-config/slash-commands";
 import { Outbox } from "../src/services/sessions/outbox";
 import { sampleSession } from "./helpers";
 import { removeTree } from "./support/remove-tree";
@@ -76,6 +77,24 @@ describe("runner event mapping", () => {
         status: "succeeded",
         output: "Lockfile ok\nDone\n",
       }),
+    ]);
+  });
+
+  it("announces the `/` commands a provider reports, so the composer can refresh", () => {
+    const done = ingest({
+      kind: "agent",
+      sessionId: "s1",
+      event: {
+        type: "session.updated",
+        commands: [{ name: "compact", description: "Compact the conversation" }],
+      },
+    });
+    // A commands-only update changes nothing the session row shows, but the UI still needs a
+    // domain `session.updated` to drop the `/` list it cached before the provider reported.
+    expect(done.events.map((e) => e.type)).toEqual(["agent.session.updated", "session.updated"]);
+    // The `/` endpoint reads the stored report, so this is what a refetch would serve.
+    expect(reportedCommands(database.db, "s1")).toEqual([
+      { name: "compact", description: "Compact the conversation" },
     ]);
   });
 

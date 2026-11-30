@@ -42,6 +42,8 @@ export function reduceAgentEvent(
   const d = new Draft(reader);
   switch (event.type) {
     case "session.updated":
+      // A commands-only report still touches the session row on purpose: the UI reads the
+      // derived `session.updated` as the signal to re-fetch the composer's `/` list.
       updateSession(d, sessionId, ts, (s) => ({
         ...s,
         ...(event.resumeToken !== undefined ? { resumeToken: event.resumeToken } : {}),
