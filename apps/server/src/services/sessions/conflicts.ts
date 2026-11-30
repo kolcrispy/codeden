@@ -20,6 +20,12 @@ export function workKind(workKey: string): string {
 const norm = (p: string) =>
   p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "").toLowerCase();
 
+/**
+ * Folders every user-facing change touches, so sharing one says nothing about whether two
+ * sessions work on the same code. Conflict detection ignores them (§8.4).
+ */
+const SHARED_SCOPE_PATHS = ["changes"] as const;
+
 /** True when one path equals or contains the other (`src` overlaps `src/auth/login.ts`). */
 export function pathsOverlap(a: string, b: string): boolean {
   const x = norm(a);
@@ -30,13 +36,14 @@ export function pathsOverlap(a: string, b: string): boolean {
 
 /**
  * Scopes overlap when they name the same area or overlapping paths. A scope with neither
- * (the whole project) never counts as overlapping, otherwise all work would conflict.
+ * (the whole project) never counts as overlapping, otherwise all work would conflict. Paths in
+ * `SHARED_SCOPE_PATHS` are left out: a changelog fragment is not the same code.
  */
 export function scopesOverlap(a: WorkScope, b: WorkScope): boolean {
   if (a.projectId !== b.projectId) return false;
   if (a.area && b.area && a.area.toLowerCase() === b.area.toLowerCase()) return true;
-  const pa = a.paths ?? [];
-  const pb = b.paths ?? [];
+  const pa = (a.paths ?? []).filter((p) => !SHARED_SCOPE_PATHS.some((s) => pathsOverlap(p, s)));
+  const pb = (b.paths ?? []).filter((p) => !SHARED_SCOPE_PATHS.some((s) => pathsOverlap(p, s)));
   return pa.some((x) => pb.some((y) => pathsOverlap(x, y)));
 }
 
