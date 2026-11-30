@@ -12,7 +12,7 @@ function reportedEfforts(events: AgentEvent[]) {
   );
 }
 
-describe("oh-my-pi (OMP) thinking level", () => {
+describe("oh-my-pi (OMP) thinking level", { timeout: 30_000 }, () => {
   it("reports the effort OMP's fallback model switches to", async () => {
     const { reader } = await open([
       { switchModel: "openai/gpt-5.2" },

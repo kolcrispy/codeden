@@ -96,6 +96,27 @@ describe("AcpPolicy", () => {
     expect(policy.decide(command).kind).toBe("ask");
   });
 
+  it("keeps an unproven session grant only when the call names its action", () => {
+    const policy = new AcpPolicy("full", ctx);
+    const browser: AcpToolState = { toolCallId: "b", kind: "other", name: "browser" };
+    expect(policy.canRemember(browser)).toBe(false);
+    policy.allowForSession(browser, true);
+    expect(policy.decideUnproven(browser, "Use it")).toMatchObject({ kind: "ask" });
+
+    const empty = { ...browser, rawInput: {} };
+    expect(policy.canRemember(empty)).toBe(false);
+    policy.allowForSession(empty, true);
+    expect(policy.decideUnproven(empty, "Use it")).toMatchObject({ kind: "ask" });
+
+    const click = { ...browser, rawInput: { action: "click" } };
+    expect(policy.canRemember(click)).toBe(true);
+    policy.allowForSession(click, true);
+    expect(policy.decideUnproven(click, "Use it")).toEqual({ kind: "allow" });
+    expect(
+      policy.decideUnproven({ ...browser, rawInput: { action: "navigate" } }, "Use it"),
+    ).toMatchObject({ kind: "ask" });
+  });
+
   it("judges commands and edits titled like CodeDen's own tools by their kind", () => {
     // The agent writes titles: only `other` calls can be MCP tools, so these stay a command
     // and an edit outside the worktree, at every level.

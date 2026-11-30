@@ -175,6 +175,8 @@ export interface AcpAgentSpec {
 export interface AcpSessionConfig {
   executable: ResolvedCommand;
   spec: AcpAgentSpec;
+  /** Folders outside the worktree where the agent keeps its own notes (OMP's memory store). */
+  notesRoots?: readonly string[];
   /** The agent reported its session setup (models, modes): for the adapter's model list. */
   onSetup?: (setup: AcpSessionSetup, info: AcpInitializeResult) => void;
   startTimeoutMs?: number;

@@ -24,6 +24,7 @@ import {
   OMP_UPGRADE_COMMAND,
   ompTooOldMessage,
 } from "./detect";
+import { ompMemoryRoots } from "./memory";
 import { fallbackOmpModels, parseOmpModels } from "./models";
 import { ompSessionArgs } from "./overlay";
 import { OMP_AGENT, OMP_PROVIDER_ID } from "./spec";
@@ -177,6 +178,7 @@ export class OmpAdapter implements ProviderAdapter {
     const session = new AcpSession(opts, {
       executable: exe.command,
       spec: { ...OMP_AGENT, args: ompSessionArgs(opts) },
+      notesRoots: ompMemoryRoots(),
       onSetup: (_setup, info) => {
         this.info = info;
       },
