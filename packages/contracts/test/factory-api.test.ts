@@ -10,6 +10,7 @@ import {
   FactoryItem,
   FactoryLimits,
   FactoryLoop,
+  FactoryMergeCheckSummary,
   FactoryStatus,
   FactoryTuning,
   FactoryTuningPatch,
@@ -747,6 +748,20 @@ describe("factory API contracts (§10.1)", () => {
         ...status,
         viewRecent: [{ ...work, checks: { passed: -1, failed: 0, total: 1 } }],
       }).success,
+    ).toBe(false);
+    // What factory_status returns unless verbose: the verdict and the failing names, no detail.
+    const mergeSummary = {
+      itemId: "i1",
+      title: "Add a counter",
+      pr: 4,
+      verdict: "approve",
+      failing: ["ci"],
+    } as const;
+    expect(FactoryMergeCheckSummary.parse(JSON.parse(JSON.stringify(mergeSummary)))).toEqual(
+      mergeSummary,
+    );
+    expect(
+      FactoryMergeCheckSummary.safeParse({ ...mergeSummary, failing: ["not_a_check"] }).success,
     ).toBe(false);
     const viewed = FactoryStatus.parse({
       ...status,

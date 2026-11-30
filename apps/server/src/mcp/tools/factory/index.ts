@@ -12,6 +12,7 @@ import { factoryReportReproduction, factorySubmitAnalysis, factorySubmitReview }
 import { factoryHoldIssue, factoryReleaseIssue } from "./hold";
 import { factoryFileIssue, factoryPlanRound, factoryReportFindings } from "./scout";
 import { asTool, forSession, inFactoryProject } from "./shared";
+import { factoryStatusView } from "./view";
 
 /** Factory tools (§10.1): the PM's view and decisions, plus the agents' tools. */
 
@@ -19,73 +20,21 @@ import { asTool, forSession, inFactoryProject } from "./shared";
 export const factoryStatus = defineTool({
   name: "factory_status",
   description:
-    "The factory loop of this project: state (draining: the user chose to finish the work in flight, then stop; `drain.inFlight` says how many items are left), limits (auto-merge, trusted authors), spend against the daily budget, each work item's pipeline (bug, feature, docs) and step, issues ignored because their author isn't trusted, issues held out of the loop with why (`held`), the merge checks of open pull requests, recent merges, failures and reverts, and the dark factory's scout.",
+    "The factory loop of this project: state (draining: the user chose to finish the work in flight, then stop; `drain.inFlight` says how many items are left), limits (auto-merge, trusted authors), spend against the daily budget, each work item's pipeline (bug, feature, docs) and step, issues ignored because their author isn't trusted, issues held out of the loop with why (`held`), where each open pull request stands (the verdict and failing check names), recent merges, failures and reverts, and the dark factory's scout. Compact by default; `verbose: true` adds every merge check's detail.",
   roles: ["pm"],
   scope: "project",
   alwaysLoad: true,
   isAvailable: inFactoryProject,
-  input: z.object({}),
-  handler: async (_input, { services, projectId }) => {
-    const s = await services.factory.status(projectId);
-    const brief = (w: (typeof s.backlog)[number]) => ({
-      itemId: w.id,
-      title: w.title,
-      type: w.type,
-      step: w.step,
-      trust: w.trust,
-      author: w.author,
-      issue: w.issue?.number ?? null,
-      pr: w.pr?.number ?? null,
-      note: w.note,
-      reason: w.reason,
-    });
-    return {
-      mode: s.mode,
-      loopState: s.loopState,
-      pausedReason: s.pausedReason,
-      // "Finish current work, then stop": the items still in flight before the loop stops.
-      drain: s.drain,
-      autoMerge: s.limits.autoMerge,
-      trustedAuthors: s.limits.trustedAuthors,
-      githubLogin: s.githubLogin,
-      limits: s.limits,
-      spendToday: s.spendToday,
-      mergesToday: s.mergesToday,
-      consecutiveFailures: s.consecutiveFailures,
-      waiting: s.backlog.map(brief),
-      inProgress: s.inProgress.map(brief),
-      ignored: s.ignored.map(brief),
-      // Held out of the loop (factory_hold_issue or the label): not taken in, or parked.
-      held: s.held.map((h) => ({
-        issue: h.issue.number,
-        title: h.issue.title,
-        itemId: h.itemId,
-        reason: h.reason,
-        by: h.by,
-        since: h.since,
-      })),
-      mergeChecks: s.mergeChecks,
-      // The PRs the factory owns: the merge queue first, then the rest and today's merges.
-      pullRequests: s.pullRequests.map((p) => ({
-        pr: p.pr.number,
-        title: p.title,
-        state: p.state,
-        queuePosition: p.queuePosition,
-        note: p.note,
-      })),
-      recent: s.recent.slice(0, 10).map(brief),
-      // Up to 50 review follow-ups can be held for the scout: the count and the first few.
-      scout: s.scout && {
-        ...s.scout,
-        heldFollowUps: s.scout.heldFollowUps.slice(0, 10).map((h) => ({
-          title: h.title,
-          severity: h.severity,
-          pr: h.pr?.number ?? null,
-        })),
-        heldFollowUpCount: s.scout.heldFollowUps.length,
-      },
-    };
-  },
+  input: z.object({
+    verbose: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Return every merge check (state, detail, time) instead of only the verdict and failing check names.",
+      ),
+  }),
+  handler: async ({ verbose }, { services, projectId }) =>
+    factoryStatusView(await services.factory.status(projectId), verbose),
 });
 
 /** `factory_admit_issue`: let in an issue the factory ignored because of its author. */
