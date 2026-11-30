@@ -17,6 +17,7 @@ const status: ProjectStatus = {
   project: { id: "p1", name: "Shop", kind: "local", mode: "assisted" },
   running: [],
   queued: [],
+  providers: [],
   scheduled: [],
   inbox: { open: 0, items: [] },
   recent: [],

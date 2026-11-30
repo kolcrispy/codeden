@@ -399,6 +399,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     // The factory is created below; a role's fallback and the digest ask it when needed.
     readyProviders: async () =>
       (await factory.providerChoices()).flatMap((c) => (c.runnable ? [c.id] : [])),
+    providers: () => factory.providerChoicesNow(),
     factoryLoop: (projectId) => factory.loopSummary(projectId),
     options: opts.orchestration,
     log: opts.log,
@@ -435,6 +436,9 @@ export function createServices(opts: ServicesOptions): AppServices {
     options: opts.factory,
     log: opts.log,
   });
+  // A start (a person's, a PM's, an automation's or the factory's) refuses a provider that
+  // detection says can't run new work, before the session and its worktree exist (§10.1).
+  sessions.setProviderRunnable((provider) => factory.providerRunnable(provider));
   const unwatchedApprovals = new UnwatchedApprovals({
     store: opts.store,
     repo: sessionRepo,

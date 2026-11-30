@@ -96,6 +96,7 @@ export function mockOrchestration(world: MockWorld, deps: Deps): OrchestrationPa
         .filter((s) => ["starting", "running", "waiting"].includes(s.status))
         .map(summary),
       queued: sessions.filter((s) => s.status === "queued").map(summary),
+      providers: [],
       scheduled: world.snapshot.scheduled.filter((r) => r.projectId === projectId),
       inbox: {
         open: inbox.length,

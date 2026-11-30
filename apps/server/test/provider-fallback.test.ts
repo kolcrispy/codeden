@@ -120,11 +120,15 @@ describe("start_session without a provider", () => {
     );
   });
 
-  it("checks nothing when a provider is named, or when joining or skipping starts nothing", async () => {
-    env = createFactoryEnv({ providers: ["codex"] });
+  it("checks a named provider too, and nothing when joining or skipping starts nothing", async () => {
+    env = createFactoryEnv({ providers: ["codex", "fake"] });
     env.detected.codex = SIGNED_OUT;
 
-    expect(await startWithoutProvider({ provider: "codex" })).toBe("codex");
+    await expect(startWithoutProvider({ provider: "codex" })).rejects.toThrow(
+      "Provider `codex` can't start a session: not signed in, fix: `codex login`. Loaded providers: `codex`: not signed in, fix: `codex login`; `fake`: ready.",
+    );
+    expect(env.starts).toEqual([]);
+    expect(await startWithoutProvider({ provider: "fake" })).toBe("fake");
     expect(await startWithoutProvider({ conflict: { resolution: "skip" } })).toBeUndefined();
   });
 });

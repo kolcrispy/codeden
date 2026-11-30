@@ -62,7 +62,7 @@ describe("get_session and session id prefixes", () => {
     const out = await call("pm", "get_session", { sessionId: id.slice(0, 8) }, PM, h.projectId);
     expect(out.isError).toBe(false);
     const detail = JSON.parse(out.text);
-    expect(detail.session).toMatchObject({ id, purpose: "Pick a validator" });
+    expect(detail.session).toMatchObject({ id, purpose: "Pick a validator", autonomy: "auto" });
     expect(detail.session.result).toMatchObject({ outcome: "partial" });
     expect(detail.lastMessage).toContain("Which validator should we use?");
     expect(detail.waitingOn).toHaveLength(1);

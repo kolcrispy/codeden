@@ -7,9 +7,10 @@ import type { ProviderBackoff, ProviderBackoffStore } from "./provider-backoffs"
 /**
  * Which providers can take new factory work (§10.1, Provider availability). A provider is
  * available unless the runner's `detect()` says it isn't installed, is older than CodeDen runs
- * at all (a `version_unsupported` issue with a `minVersion`) or isn't signed in, its usage
- * service window is `limited` until a reset still ahead, or a factory session on it failed
- * because of the provider. Detection is cached and refreshed in the background every few
+ * at all (a `version_unsupported` issue with a `minVersion`), can't be launched the way sessions
+ * start it (a `launch_unsupported` issue, e.g. a Windows npm `.cmd` shim), or isn't signed in,
+ * its usage service window is `limited` until a reset still ahead, or a factory session on it
+ * failed because of the provider. Detection is cached and refreshed in the background every few
  * minutes; a tick never waits for it, and a provider not detected yet counts as available.
  *
  * After such a failure the provider is backed off, and the back-off survives a restart
@@ -162,6 +163,11 @@ export class ProviderAvailability {
     });
     await Promise.race([this.detectNow(), timeout]);
     clearTimeout(timer);
+    return this.detected;
+  }
+
+  /** Whether a detection has answered yet: until then no provider's state is known. */
+  hasDetected(): boolean {
     return this.detected;
   }
 
@@ -322,6 +328,8 @@ export class ProviderAvailability {
     if (status && !status.installed) {
       return because("not installed", issue("not_installed", "broken_install"));
     }
+    const unlaunchable = issue("launch_unsupported");
+    if (unlaunchable) return because("not launchable", unlaunchable);
     const tooOld = status?.issues.find((i) => i.code === "version_unsupported" && i.minVersion);
     if (tooOld) {
       const version = status?.version ?? "unknown version";

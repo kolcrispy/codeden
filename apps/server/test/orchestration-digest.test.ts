@@ -104,6 +104,16 @@ describe("status digest (§8.4)", () => {
   const status = buildProjectStatus({
     project: project("p1", "Shop"),
     work: [work({}), work({ id: "q1", sessionId: "q1", status: "queued", workKey: "issue:9" })],
+    providers: [
+      {
+        id: "claude",
+        name: "Claude Code",
+        checked: true,
+        runnable: false,
+        message: "Claude Code is not launchable: run `install-claude`",
+      },
+      { id: "fake", name: "fake", checked: true, runnable: true, message: null },
+    ],
     scheduled: [
       {
         automationId: "a1",
@@ -134,6 +144,9 @@ describe("status digest (§8.4)", () => {
     );
     expect(text).toContain(
       '- automation:security-audit · running 14m · "Security audit of dependencies" · progress: "Scanning lockfile (3/5)" (2m ago) · session s-audit- · by automation',
+    );
+    expect(text).toContain(
+      "Providers: claude: Claude Code is not launchable: run `install-claude`; fake: ready",
     );
     expect(text).toContain("Queued (1):");
     expect(text).toContain(
