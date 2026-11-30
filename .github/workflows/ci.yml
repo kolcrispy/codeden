@@ -215,8 +215,11 @@ jobs:
             echo "::error::A check ran for a documentation-only change (check: $CHECK, test: $TEST, factory flow: $FACTORY_FLOW)"; exit 1
           fi
           if [ "$CHECK" = "success" ] && [ "$TEST" = "success" ] && [ "$FACTORY_FLOW" = "success" ]; then exit 0; fi
-          # Name the failed jobs; a matrix shard appears as "Test shard 2/4".
-          failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] | join(", ")' 2>/dev/null || true)
+          # Name the failed jobs; a matrix shard appears as "Test shard 2/4". `gh` prints an
+          # API error to stdout too, so an unsuccessful call must clear what it captured.
+          if ! failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] | join(", ")' 2>/dev/null); then
+            failed=""
+          fi
           if [ -z "$failed" ]; then failed="check=$CHECK, test=$TEST, factory flow=$FACTORY_FLOW"; fi
           echo "::error::The checks did not pass: $failed"; exit 1
