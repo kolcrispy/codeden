@@ -1,8 +1,19 @@
 name: CI
 
-# One Linux job: typecheck, lint, the fast test suites, a build, and the published package
-# installed and started the way a user would. That is the bar for every pull request and push
-# to main: the code builds, the core logic holds, and the app installs and runs.
+# Four kinds of job: change detection, the fast test suite split across four shards, the one
+# heavy suite in a job of its own, and a build job that typechecks, lints, builds, and installs
+# and starts the published package the way a user would. That is the bar for every pull request
+# and push to main: the code builds, the core logic holds, and the app installs and runs.
+#
+# The fast suite runs as `vitest run --shard=N/4` in four parallel jobs, each on its own
+# runner. Vitest sorts the same file list `pnpm test` collects by a hash of each file's path and
+# cuts four equal ranges, so the shards together run every test exactly once: sharding selects
+# files, never suites, and no test is excluded or given more time. The one exception is
+# `apps/server/test/factory-flow.test.ts`, six tests that take about 90 seconds: in a shard it
+# makes that shard the long pole, so the shards exclude it and it runs unsharded in its own job
+# with the same config and timeouts. Splitting the work across five runners is what keeps the
+# pull request wall time under three minutes; the build job and its install check no longer
+# wait behind the suite.
 #
 # Deliberately not here: the real-browser and real-process suites (`pnpm test:slow`), the
 # Playwright e2e suite (`pnpm e2e`) and the desktop smoke test (`pnpm e2e:desktop`). They were
@@ -54,10 +65,10 @@ jobs:
           fi
 
   check:
-    name: Build, test and install
+    name: Build, typecheck and install
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # About 4 minutes: fail a hang in minutes instead of waiting for GitHub.
+    # About 2 minutes: fail a hang in minutes instead of waiting for GitHub.
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
@@ -70,7 +81,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm test
       - run: pnpm build
       - name: Self-update against a local fake registry
         run: pnpm exec vitest run apps/cli/test/self-update.integration.test.ts
@@ -132,26 +142,84 @@ jobs:
           npx codeden stop --home "$CODEDEN_HOME" || true
           cat server.log
 
-  # The one check to require in branch protection: green when the check passed, or was skipped
-  # because the change only touches documentation.
+  # The same fast suite `pnpm test` runs, split across four runners by Vitest's `--shard`.
+  # Each shard runs a distinct slice of the file list, so together they run every test once.
+  test:
+    name: Test shard ${{ matrix.shard }}/4
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # About 2 minutes per shard: fail a hang in minutes instead of waiting for GitHub.
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run the tests
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4 --exclude '**/factory-flow.test.ts'
+
+  # Six tests taking about 90 seconds: in a shard it made that shard the long pole, so it runs
+  # here unsharded with the same config and timeouts, and the shards exclude it.
+  factory_flow:
+    name: Test factory flow
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run the factory flow suite
+        run: pnpm exec vitest run apps/server/test/factory-flow.test.ts
+
+  # The one check to require in branch protection: green when the check and every test job
+  # passed, or were skipped because the change only touches documentation.
   result:
     name: CI result
-    needs: [changes, check]
+    needs: [changes, check, test, factory_flow]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
-      - name: The check passed or was skipped by change detection
+      - name: The checks passed or were skipped by change detection
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
           CHECK: ${{ needs.check.result }}
+          TEST: ${{ needs.test.result }}
+          FACTORY_FLOW: ${{ needs.factory_flow.result }}
         run: |
-          echo "changes: $CHANGES (code: $CODE), check: $CHECK"
+          echo "changes: $CHANGES (code: $CODE), check: $CHECK, test shards: $TEST, factory flow: $FACTORY_FLOW"
           if [ "$CHANGES" != "success" ]; then
             echo "::error::Change detection did not succeed"; exit 1
           fi
-          if [ "$CHECK" = "success" ]; then exit 0; fi
-          if [ "$CHECK" = "skipped" ] && [ "$CODE" = "false" ]; then exit 0; fi
-          echo "::error::The check did not pass ($CHECK)"; exit 1
+          if [ "$CODE" = "false" ]; then
+            if [ "$CHECK" = "skipped" ] && [ "$TEST" = "skipped" ] && [ "$FACTORY_FLOW" = "skipped" ]; then exit 0; fi
+            echo "::error::A check ran for a documentation-only change (check: $CHECK, test: $TEST, factory flow: $FACTORY_FLOW)"; exit 1
+          fi
+          if [ "$CHECK" = "success" ] && [ "$TEST" = "success" ] && [ "$FACTORY_FLOW" = "success" ]; then exit 0; fi
+          # Name the failed jobs; a matrix shard appears as "Test shard 2/4". `gh` prints an
+          # API error to stdout too, so an unsuccessful call must clear what it captured.
+          if ! failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] | join(", ")' 2>/dev/null); then
+            failed=""
+          fi
+          if [ -z "$failed" ]; then failed="check=$CHECK, test=$TEST, factory flow=$FACTORY_FLOW"; fi
+          echo "::error::The checks did not pass: $failed"; exit 1
