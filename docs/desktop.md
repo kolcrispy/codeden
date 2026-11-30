@@ -157,3 +157,28 @@ The window shows only the local server's UI: it is sandboxed and isolated from N
 ## Phones and tablets
 
 **Settings › Network access** works the same in the desktop app as with `npx codeden`: set a password, switch it on, and scan the QR code with your phone. Switching it on or off moves only the server's web listener; the window, the tray and running agents carry on. The app's own window always uses this computer's address and the install token. See [Phones, tablets and network access](remote-access.md).
+
+## Building from the checkout
+
+To run the desktop app from a clone instead of an installed build:
+
+```sh
+pnpm install
+pnpm desktop:dev
+```
+
+`pnpm desktop:dev` builds the web UI and the desktop bundle, then runs Electron against the checkout with the Fake provider and the development home `.codeden-dev/`. It attaches to the server `pnpm dev` is running, or starts one. Pass app options after `--`, for example `pnpm desktop:dev -- --home <dir>`. It does not build the CLI.
+
+`pnpm desktop:build` builds everything and packages the **unpacked** app for this OS, with no installer, under `apps/desktop/release/`:
+
+| System | Unpacked app |
+|---|---|
+| Windows | `apps/desktop/release/win-unpacked/CodeDen.exe` |
+| macOS | `apps/desktop/release/mac-arm64/CodeDen.app` (or `mac/`, `mac-universal/` for another build) |
+| Linux | `apps/desktop/release/linux-unpacked/codeden` |
+
+`pnpm desktop:dist` builds the installers for this OS instead (NSIS `.exe` on Windows, `.dmg` and `.zip` on macOS, `.AppImage` and `.deb` on Linux), into the same `release/` folder.
+
+**A rebuild has the same version.** Neither command changes the version, so a new build keeps the version from `apps/desktop/package.json` and replaces the earlier artifact of the same name in `apps/desktop/release/`. The updater sees no new version; to try a build over an installed copy, install the new artifact by hand.
+
+**Stopping what you started.** Quitting the app stops the window and its server but, as with `npx codeden`, leaves the runner running so agents can finish their turn (see [The window and the tray](#the-window-and-the-tray)). Run `npx codeden stop` to stop the runner too. The dev app uses `.codeden-dev/`, so stop that one with `npx codeden stop --home .codeden-dev`; a packaged build uses `~/.codeden` unless you passed `--home`.
