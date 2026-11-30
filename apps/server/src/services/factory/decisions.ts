@@ -9,7 +9,7 @@ import {
   type Session,
   stoppedRetry,
 } from "@codeden/contracts";
-import { badRequest, conflict, notFound } from "../errors";
+import { badRequest, conflict, errorMessage, notFound } from "../errors";
 import { reviewedHead, verdictHead, withVerdictHead } from "./approval";
 import { sessionsToArchive } from "./cleanup";
 import type { FactoryContext } from "./context";
@@ -108,7 +108,14 @@ export async function setType(
     specApproval: null,
     note: null,
   }));
-  if (item.type !== req.type) await announceType(ctx, projectId, updated, classification);
+  // The decision is complete once the item says its new type; the label and comment on GitHub
+  // are best effort and never hold the caller (a slow or rate-limited GitHub must not make a
+  // type correction look like a hung queue, #24).
+  if (item.type !== req.type) {
+    void announceType(ctx, projectId, updated, classification).catch((error: unknown) =>
+      ctx.log?.(`factory: announce type ${updated.id}: ${errorMessage(error)}`),
+    );
+  }
   return updated;
 }
 

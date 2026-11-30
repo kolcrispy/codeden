@@ -109,10 +109,23 @@ export const FOREGROUND_COMMANDS =
 export const NON_INTERACTIVE_COMMANDS =
   "Run installs and other commands non-interactively: nothing can answer a prompt in your shell. If a command waits on a prompt (such as \"Proceed? (Y/n)\"), stop it and rerun it non-interactively (with `CI=true`, `--yes` or the tool's own flag); don't wait for it.";
 
+/**
+ * One builder holds a session while others work with it (#26): the focused suite is what this
+ * turn needs, the full one belongs to CI or an idle machine, and a background run must be said
+ * out loud. The PM reads `report_progress`, so long commands report around them.
+ */
+export const FOCUSED_TESTS =
+  "While another builder or review is running, run only the focused tests; the full suite (in this repository `pnpm test`) runs in CI, or once the machine is idle. Never leave a full test suite in the background without saying what it is.";
+
+export const REPORT_LONG_COMMANDS =
+  "Call `report_progress` before a command you expect to take more than five minutes, and again when it finishes, so the PM can tell work from a stall.";
+
 const WORK_RULES = [
   "Rules: work only in this worktree, keep the change small and focused, stay out of protected areas (CodeDen's own `.codeden/` folder is always one: a change there never merges by itself), and never deploy or release anything. Don't stop to ask the user: make the reasonable call within the issue and the vision and say what you assumed in the pull request. If you truly cannot go on, call `finish` with outcome `blocked`.",
   FOREGROUND_COMMANDS,
   NON_INTERACTIVE_COMMANDS,
+  FOCUSED_TESTS,
+  REPORT_LONG_COMMANDS,
   UNTRUSTED_INPUT,
   CODEDEN_HOME_RULE,
 ];
@@ -343,6 +356,8 @@ export function fixPrompt(
       : "",
     "",
     "Fix these in the same branch, run the tests, commit and push (call `create_pull_request` again to update the PR), attach fresh test output with `attach_evidence`, then call `finish`.",
+    FOCUSED_TESTS,
+    REPORT_LONG_COMMANDS,
   ]
     .filter((l) => l !== "")
     .join("\n");
