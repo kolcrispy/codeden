@@ -315,13 +315,11 @@ describe("oh-my-pi (OMP) tool approval forms for the remaining tools", () => {
     }
   });
 
-  it("keeps CodeDen's own session grant for desktop control", async () => {
+  it("asks again for desktop control when the form names no action", async () => {
     const { reader } = await open(
       [
-        approvalForm("computer", [], sessionChoices("computer")),
-        { stopReason: "end_turn" },
-        approvalForm("computer", [], sessionChoices("computer")),
-        { stopReason: "end_turn" },
+        [approvalForm("computer", [], sessionChoices("computer")), { stopReason: "end_turn" }],
+        [approvalForm("computer", [], sessionChoices("computer")), { stopReason: "end_turn" }],
       ],
       { autonomy: "full" },
     );
@@ -332,7 +330,7 @@ describe("oh-my-pi (OMP) tool approval forms for the remaining tools", () => {
     };
     await reader.turn("Use it");
     await reader.turn("Use it again");
-    expect(asked).toBe(1);
+    expect(asked).toBe(2);
     expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
   });
 

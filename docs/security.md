@@ -162,7 +162,7 @@ A PM can't turn an automation you switched on into something else behind your ba
 
 **Claude's own notes count the same way.** For Claude sessions under Auto and Full, writing plan files (plan mode, `~/.claude/plans` or your `plansDirectory`) and the project's auto-memory (`~/.claude/projects/<project>/memory` or your `autoMemoryDirectory`) doesn't ask. Only your own Claude settings can move these folders (a repository's settings can't), and a folder that would cover Claude's config folder (its settings and credentials), your home directory or a filesystem root is ignored. Claude's settings and credentials, and secrets files, still ask.
 
-**OMP's memory counts the same way.** For OMP sessions under Auto and Full, writing OMP's local memory store (`~/.omp/agent/memories`, where `learn`, `retain` and `memory_edit` write) doesn't ask. An LSP rename asks at every level because the form names one file while the rename can rewrite many, and a browser or desktop "for this session" grant covers only the action it approved.
+**OMP's memory counts the same way.** For OMP sessions under Auto and Full, writing OMP's local memory store (`~/.omp/agent/memories`, where `learn`, `retain` and `memory_edit` write) doesn't ask. An LSP rename asks at every level because the form names one file while the rename can rewrite many, and a browser or desktop "for this session" grant covers only the action it approved; when the form names no action, no grant is kept and the next action asks again.
 
 Under **Auto**, edits and ordinary commands inside the worktree run freely, and these go to an approval card (and your inbox):
 

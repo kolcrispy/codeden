@@ -155,6 +155,25 @@ describe("OMP approval follow-ups", () => {
     expect(asked.map((item) => item.toolName)).toEqual(["browser", "browser"]);
   });
 
+  it("does not remember a session grant for a browser form that names no action", async () => {
+    const { reader } = await open(
+      [
+        [approvalForm("browser"), { stopReason: "end_turn" }],
+        [approvalForm("browser"), { stopReason: "end_turn" }],
+      ],
+      { autonomy: "full" },
+    );
+    const asked: ItemOf<"approval_request">[] = [];
+    reader.answer = (item) => {
+      if (item.kind === "approval_request") asked.push(item);
+      return { kind: "approval", decision: "allow_session" };
+    };
+    await reader.turn("Use the browser");
+    await reader.turn("Use the browser again");
+    expect(asked).toHaveLength(2);
+    expect(asked[0]?.options).toEqual(["allow_once", "deny"]);
+  });
+
   it("keeps browser, computer and computer.control session grants separate", async () => {
     const { reader } = await open(
       [

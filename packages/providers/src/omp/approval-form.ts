@@ -483,11 +483,14 @@ async function answerApproval(
   if (decision.kind === "allow" && host.policy.isTrusted(call)) {
     return { action: "accept", content: { value: approval.allow } };
   }
+  // An unproven form with no call input names no action: a session grant can't be scoped.
+  const sessionGrant = unproven === undefined || host.policy.canRemember(call);
   const item = approvalItem(
     call,
     decision,
     { cwd: host.cwd, mcpServers: host.mcpServers },
     toolItemId,
+    sessionGrant,
   );
   if (decision.kind === "allow") {
     host.broker.record(ctx, {
@@ -512,7 +515,7 @@ async function answerApproval(
   const response = await host.broker.request(ctx, item);
   if (response.kind === "cancel") return { action: "cancel" };
   const allowed = response.kind === "approval" && response.decision !== "deny";
-  if (allowed && response.decision === "allow_session") {
+  if (allowed && response.decision === "allow_session" && sessionGrant) {
     host.policy.allowForSession(call, unproven !== undefined);
   }
   return { action: "accept", content: { value: allowed ? approval.allow : approval.deny } };

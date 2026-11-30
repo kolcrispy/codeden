@@ -98,13 +98,17 @@ export function permissionLevelName(level: string): string {
   return level === "full" ? "Full" : level === "supervised" ? "Supervised" : "Auto";
 }
 
-/** The approval card for a permission request. */
+/**
+ * The approval card for a permission request. `sessionGrant` false leaves "for this session"
+ * off the options: an unproven call without input can't pin a grant to its action.
+ */
 export function approvalItem(
   call: AcpToolState,
   decision: AcpPolicyDecision,
   deps: Pick<AcpApprovalDeps, "cwd" | "mcpServers">,
   /** The `tool_call` item the request gates. */
   toolItemId?: string,
+  sessionGrant = true,
 ): ItemOf<"approval_request"> {
   const requestId = `perm-${call.toolCallId || "call"}-${Math.random().toString(36).slice(2, 8)}`;
   const base = {
@@ -117,7 +121,9 @@ export function approvalItem(
     toolName: call.name || String(call.kind ?? "tool"),
     ...(call.rawInput !== undefined ? { toolInput: toJson(call.rawInput) } : {}),
     ...(call.toolCallId && toolItemId ? { toolCallItemId: toolItemId } : {}),
-    options: ["allow_once", "allow_session", "deny"] as ItemOf<"approval_request">["options"],
+    options: (sessionGrant
+      ? ["allow_once", "allow_session", "deny"]
+      : ["allow_once", "deny"]) as ItemOf<"approval_request">["options"],
   };
   const title = call.title?.trim();
   switch (call.kind) {

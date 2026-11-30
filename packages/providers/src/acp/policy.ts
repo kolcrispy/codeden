@@ -142,7 +142,8 @@ export class AcpPolicy {
   /**
    * A call whose target CodeDen cannot judge (`computer`/`browser` control, an LSP rename):
    * the permission level never proves it safe, so it asks under Full and Auto too, and is
-   * refused while planning or read-only. A session grant applies only to the same action.
+   * refused while planning or read-only. A session grant applies only to the same action; a
+   * form that names no action keeps none.
    */
   decideUnproven(call: AcpToolState, reason: string): AcpPolicyDecision {
     if (this.isReadOnly || this.planning) {
@@ -154,16 +155,32 @@ export class AcpPolicy {
             : `${this.readOnlyPrefix()}: this tool is not allowed.`,
       };
     }
-    if (this.sessionAllow.has(this.key(call, true))) return ALLOW;
+    if (this.canRemember(call) && this.sessionAllow.has(this.key(call, true))) return ALLOW;
     return { kind: "ask", action: "other", reason };
+  }
+
+  /**
+   * Whether an unproven call's exact session grant can be pinned to its action. Without the
+   * call's own input (an approval form that arrived before its `tool_call`), every action of
+   * the tool would share one key, so no grant is kept.
+   */
+  canRemember(call: AcpToolState): boolean {
+    const input = call.rawInput;
+    return (
+      typeof input === "object" &&
+      input !== null &&
+      !Array.isArray(input) &&
+      Object.keys(input).length > 0
+    );
   }
 
   /**
    * Remember an `allow_session` decision: commands (in their folder) and paths match exactly.
    * `exact` also pins an unproven call's own input, so one browser or desktop action never
-   * covers another.
+   * covers another; without that input, the grant is dropped and the next action asks again.
    */
   allowForSession(call: AcpToolState, exact = false): void {
+    if (exact && !this.canRemember(call)) return;
     this.sessionAllow.add(this.key(call, exact));
   }
 
