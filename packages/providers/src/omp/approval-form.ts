@@ -17,12 +17,14 @@ import { str } from "../util/text";
  * `requestApproval` falls back to a select whose prompt starts `Allow tool: <tool>`; CodeDen
  * reads that narrow shape as the permission ask it is and decides it with the same policy as
  * `session/request_permission`. Commands and file changes prefer the open tool call OMP
- * reported (paths, command) and a complete target in the prompt, and otherwise leave the form
- * to the ordinary question path, so an unknown or truncated target still asks. `eval` is judged
- * from the language and code it shows, the way inline code is judged elsewhere; a truncated
- * code also leaves the question path. MCP tools (`mcp__<server>_<tool>`) are judged from the
- * name alone: CodeDen's own servers run without a question, other servers follow the permission
- * level like any other MCP call.
+ * reported (paths, command) and a complete target in the prompt; a truncated target or a
+ * command with no readable line still leaves the form to the ordinary question path. `eval` is
+ * judged from the language and code it shows, the way inline code is judged elsewhere; a
+ * truncated code also leaves the question path. MCP tools (`mcp__<server>_<tool>`) are judged
+ * from the name alone: CodeDen's own servers run without a question, other servers follow the
+ * permission level like any other MCP call. Delegation and OMP's own memory/session stores are
+ * judged by name; desktop and browser control always asks, because the level alone can't prove
+ * an arbitrary action safe.
  */
 interface ToolApproval {
   call: AcpToolState;
@@ -30,10 +32,17 @@ interface ToolApproval {
   toolItemId?: string;
   allow: AcpElicitationValue;
   deny: AcpElicitationValue;
+  /** Why the policy must ask at every level: the tool's action can't be judged from the form. */
+  unproven?: string;
 }
 
-/** Tool names whose approval prompt CodeDen can judge as a command, code or a file change. */
-const APPROVAL_KINDS: Record<string, "execute" | "edit" | "delete" | "move"> = {
+/**
+ * OMP tool names whose approval prompt CodeDen can judge, and the call kind it judges them as.
+ * `other` tools are decided by name alone (Full/Auto allow, Supervised asks, read-only
+ * refuses); an edit is classified from the paths the tool call or the form names. `eval` is
+ * judged from its code in AcpPolicy.
+ */
+const APPROVAL_KINDS: Record<string, "execute" | "edit" | "delete" | "move" | "other"> = {
   bash: "execute",
   shell: "execute",
   exec: "execute",
@@ -42,6 +51,27 @@ const APPROVAL_KINDS: Record<string, "execute" | "edit" | "delete" | "move"> = {
   delete: "delete",
   move: "move",
   eval: "execute",
+  // OMP 19.1.1 reports both as `other`, but names the files they edit (Paths: / File:).
+  ast_edit: "edit",
+  lsp: "edit",
+  // A managed skill lives outside the worktree and the form names no target: the policy asks.
+  manage_skill: "edit",
+  // Delegation and OMP's memory/session stores change no worktree file the form could name.
+  task: "other",
+  learn: "other",
+  retain: "other",
+  memory_edit: "other",
+  todo: "other",
+  context_notes: "other",
+  new_context: "other",
+  goal: "other",
+};
+
+/** Tools whose action CodeDen can't verify: always ask, even at Full and Auto. */
+const UNPROVEN_TOOLS: Record<string, string> = {
+  browser: "OMP asks to drive a browser; CodeDen can't verify the action",
+  computer: "OMP asks to control the desktop; CodeDen can't verify the action",
+  "computer.control": "OMP asks to control the desktop; CodeDen can't verify the action",
 };
 
 const APPROVAL_MESSAGE = /^Allow tool: (.+)$/;
@@ -61,30 +91,44 @@ function toolApproval(
   if (!host.ctx()) return undefined;
   const message = req.message ?? "";
   const tool = APPROVAL_MESSAGE.exec(message.split("\n", 1)[0]?.trim() ?? "")?.[1]?.trim();
-  if (!tool || (!Object.hasOwn(APPROVAL_KINDS, tool) && !MCP_TOOL.test(tool))) return undefined;
+  if (!tool) return undefined;
+  const mcp = MCP_TOOL.test(tool);
+  if (mcp) {
+    const answers = approvalAnswers(req.requestedSchema);
+    if (!answers) return undefined;
+    const details = approvalDetails(message, host.cwd);
+    return details.exact ? { ...namedApprovalCall(tool, host), ...answers } : undefined;
+  }
+  const unproven = Object.hasOwn(UNPROVEN_TOOLS, tool) ? UNPROVEN_TOOLS[tool] : undefined;
+  if (unproven !== undefined) {
+    const answers = approvalAnswers(req.requestedSchema);
+    return answers ? { ...namedApprovalCall(tool, host), ...answers, unproven } : undefined;
+  }
+  const kind = Object.hasOwn(APPROVAL_KINDS, tool) ? APPROVAL_KINDS[tool] : undefined;
+  if (kind === undefined) return undefined;
   const answers = approvalAnswers(req.requestedSchema);
   if (!answers) return undefined;
   if (tool === "eval") {
     const details = evalDetails(message);
     return details ? { ...evalApprovalCall(details, host), ...answers } : undefined;
   }
+  // These tools carry no target CodeDen classifies, so a form's payload lines can't make them
+  // unreadable (a task description may itself contain a `Command:` line).
+  if (kind === "other") {
+    const matched = approvalCall(tool, kind, { paths: [], exact: true }, host);
+    return matched ? { ...matched, ...answers } : undefined;
+  }
   const details = approvalDetails(message, host.cwd);
   if (!details.exact) return undefined;
-  if (MCP_TOOL.test(tool)) {
-    return { ...mcpApprovalCall(tool, host), ...answers };
-  }
-  const matched = approvalCall(tool, details, host);
+  const matched = approvalCall(tool, kind, details, host);
   if (!matched) return undefined;
-  const kind = matched.call.kind;
-  if (kind !== "execute" && kind !== "edit" && kind !== "delete" && kind !== "move")
-    return undefined;
   // A command with no readable command line is not something the policy can judge safely.
   if (kind === "execute" && !commandOf(matched.call).trim()) return undefined;
   return { ...matched, ...answers };
 }
 
-/** The MCP call OMP's prompt names, attached to the open tool call when OMP reported it. */
-function mcpApprovalCall(
+/** The call OMP's prompt names, attached to the open tool call when OMP reported it. */
+function namedApprovalCall(
   tool: string,
   host: AcpExtensionHost,
 ): { call: AcpToolState; toolItemId?: string } {
@@ -189,20 +233,21 @@ function approvalAnswers(
 
 function approvalCall(
   tool: string,
+  kind: "execute" | "edit" | "delete" | "move" | "other",
   details: ApprovalDetails,
   host: AcpExtensionHost,
 ): { call: AcpToolState; toolItemId?: string } | undefined {
-  const kind = APPROVAL_KINDS[tool] as ToolApproval["call"]["kind"];
   const open = host.mapper.openTools();
   const named = open.filter((call) => call.name === tool);
   // A different tool's call is never judged from this prompt, even when it reports the same kind.
-  const unnamed = open.filter((call) => !call.name && call.kind === kind);
+  // An `other` tool has no kind to match on, so only its own name can identify it.
+  const unnamed = kind === "other" ? [] : open.filter((call) => !call.name && call.kind === kind);
   const candidates = named.length > 0 ? named : unnamed;
   const picked =
     candidates.length === 1 ? candidates[0] : disambiguate(candidates, details, host.cwd);
   if (picked) {
     return {
-      call: enrich(picked, kind, tool, details),
+      call: enrich(picked, kind, tool, details, host.cwd),
       toolItemId: host.mapper.toolItemId(picked.toolCallId),
     };
   }
@@ -232,17 +277,17 @@ function enrich(
   kind: AcpToolState["kind"],
   tool: string,
   details: ApprovalDetails,
+  cwd: string,
 ): AcpToolState {
   const state: AcpToolState = {
     ...call,
     ...(call.name ? {} : { name: tool }),
-    ...(call.kind ? {} : { kind }),
+    // OMP reports the remaining tools as `other`; the form's tool name is what classifies them.
+    kind,
   };
-  if (details.paths.length > 0) {
-    state.locations = [
-      ...(state.locations ?? []),
-      ...details.paths.map((file) => ({ path: file })),
-    ];
+  const paths = [...details.paths, ...rawPaths(call, cwd)];
+  if (paths.length > 0) {
+    state.locations = [...(state.locations ?? []), ...paths.map((file) => ({ path: file }))];
   }
   if (kind === "execute" && details.command) {
     // The prompt shows the command OMP is about to run, which may be revised after its tool_call.
@@ -255,13 +300,23 @@ function enrich(
   return state;
 }
 
-/** A call when OMP's tool_call update hasn't reached CodeDen: the prompt's own complete target. */
+/** Paths an edit call's raw input lists in an array (`ast_edit`), which its form may shorten. */
+function rawPaths(call: AcpToolState, cwd: string): string[] {
+  const paths = (call.rawInput as Record<string, unknown> | undefined)?.paths;
+  if (!Array.isArray(paths)) return [];
+  return paths.flatMap((value) =>
+    typeof value === "string" && value.trim() !== "" ? [path.resolve(cwd, value)] : [],
+  );
+}
+
+/** A call when OMP's tool_call update hasn't reached CodeDen: the prompt's own targets, or none. */
 function synthesized(
   kind: AcpToolState["kind"],
   tool: string,
   details: ApprovalDetails,
 ): AcpToolState | undefined {
   const toolCallId = `omp-approval-${randomUUID()}`;
+  if (kind === "other") return { toolCallId, name: tool, kind, title: tool };
   if (kind === "execute") {
     return details.command
       ? {
@@ -334,6 +389,14 @@ function approvalDetails(message: string, cwd: string): ApprovalDetails {
       add(move[2] as string);
       continue;
     }
+    // `ast_edit` lists every target on one line, separated by ", "; a shortened list asks.
+    const listed = /^Paths: (.*)$/.exec(line);
+    if (listed) {
+      const text = (listed[1] as string).trim();
+      if (!text) exact = false;
+      else for (const target of text.split(/,\s+/)) add(target);
+      continue;
+    }
     const inline = /^Command: (.*)$/.exec(line);
     if (inline) {
       const text = (inline[1] as string).trim();
@@ -372,8 +435,8 @@ async function answerApproval(
 ): Promise<AcpElicitationResult> {
   const ctx = host.ctx();
   if (!ctx) return { action: "cancel" };
-  const { call, toolItemId } = approval;
-  const decision = host.policy.decide(call);
+  const { call, toolItemId, unproven } = approval;
+  const decision = unproven ? host.policy.decideUnproven(call, unproven) : host.policy.decide(call);
   // CodeDen's own MCP tools run silently, like `session/request_permission`: no decision item.
   if (decision.kind === "allow" && host.policy.isTrusted(call)) {
     return { action: "accept", content: { value: approval.allow } };

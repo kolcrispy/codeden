@@ -134,6 +134,25 @@ export class AcpPolicy {
     );
   }
 
+  /**
+   * A call whose target CodeDen cannot judge (`computer`/`browser` control): the permission
+   * level never proves it safe, so it asks under Full and Auto too, and is refused while
+   * planning or read-only. A grant the user gave for this session still applies.
+   */
+  decideUnproven(call: AcpToolState, reason: string): AcpPolicyDecision {
+    if (this.isReadOnly || this.planning) {
+      return {
+        kind: "deny",
+        message:
+          this.planning && !this.isReadOnly
+            ? "Plan mode: no desktop or browser actions until the plan is approved. Present the plan instead."
+            : `${this.readOnlyPrefix()}: this tool is not allowed.`,
+      };
+    }
+    if (this.sessionAllow.has(this.key(call))) return ALLOW;
+    return { kind: "ask", action: "other", reason };
+  }
+
   /** Remember an `allow_session` decision: commands (in their folder) and paths match exactly. */
   allowForSession(call: AcpToolState): void {
     this.sessionAllow.add(this.key(call));
