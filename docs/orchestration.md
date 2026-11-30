@@ -84,7 +84,7 @@ Every session and automation run records **what** it is, so CodeDen can stop dup
 
 If you don't give a work key, CodeDen derives one: `issue:<n>` when an issue is linked, otherwise `request:<slug of the purpose>`. You can set one from the **⋯** button at the top of a **New session**, before you send its first message.
 
-**Conflict check.** Starting a session, running an automation or a scheduled trigger first looks for running or queued work in the same project with the **same work key**, or the **same kind** of work (the part before the colon) with an **overlapping scope** (the same area, or paths where one contains the other). Work scoped to the whole project never counts as overlapping.
+**Conflict check.** Starting a session, running an automation or a scheduled trigger first looks for running or queued work in the same project with the **same work key**, or the **same kind** of work (the part before the colon) with an **overlapping scope** (the same area, or paths where one contains the other). Work scoped to the whole project never counts as overlapping, and neither does the shared `changes/` folder: every user-facing change adds a changelog fragment there, so it says nothing about whether two sessions touch the same code.
 
 When there's a match, nothing starts. Instead the caller gets the existing work's details and four choices:
 

@@ -65,6 +65,44 @@ describe("conflict detection (§8.4)", () => {
     ).toBe(false);
   });
 
+  it("ignores the shared changes/ folder when comparing scopes", () => {
+    const existing = [
+      work({
+        workKey: "request:add-search",
+        scope: { projectId: "p1", paths: ["changes", "src/ui"] },
+      }),
+    ];
+    const onlyChangelog = findConflicts(
+      {
+        workKey: "request:add-filters",
+        scope: { projectId: "p1", paths: ["changes/15-add-filters.md"] },
+      },
+      existing,
+    );
+    expect(onlyChangelog).toEqual([]);
+    expect(
+      scopesOverlap(
+        { projectId: "p1", paths: ["CHANGES/"] },
+        { projectId: "p1", paths: ["changes/15-add-filters.md"] },
+      ),
+    ).toBe(false);
+    // Real code overlap still conflicts, with the shared folder on one side only.
+    const byCode = findConflicts(
+      {
+        workKey: "request:style-ui",
+        scope: { projectId: "p1", paths: ["changes", "src/ui/button.tsx"] },
+      },
+      existing,
+    );
+    expect(byCode.map((w) => w.id)).toEqual(["w1"]);
+    // The same work key conflicts even when both scopes only touch changes/.
+    const sameKey = findConflicts(
+      { workKey: "request:add-search", scope: { projectId: "p1", paths: ["changes"] } },
+      existing,
+    );
+    expect(sameKey.map((w) => w.id)).toEqual(["w1"]);
+  });
+
   it("compares paths by containment, ignoring separators and case", () => {
     expect(pathsOverlap("src\\Auth\\", "src/auth/login.ts")).toBe(true);
     expect(pathsOverlap("./src/a", "src/ab")).toBe(false);
