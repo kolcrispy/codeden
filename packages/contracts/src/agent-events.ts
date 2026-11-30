@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ErrorInfo, Id } from "./common";
+import { ErrorInfo, Id, ReasoningEffort } from "./common";
 import { Item, ItemDelta } from "./items";
 import { McpServerState } from "./mcp-status";
 import { ProviderCommand } from "./slash-commands";
@@ -54,6 +54,11 @@ export const SessionUpdatedEvent = z.object({
   type: z.literal("session.updated"),
   resumeToken: z.string().optional(),
   model: z.string().optional(),
+  /**
+   * The reasoning effort the agent reports it is running (e.g. after a model fallback changed
+   * it). `null`: the agent has no fixed level (`auto`, off). Absent: not reported this time.
+   */
+  effort: ReasoningEffort.nullable().optional(),
   title: z.string().optional(),
   /** The agent entered or left plan mode on its own, e.g. it left once its plan was approved. */
   planMode: z.boolean().optional(),

@@ -36,6 +36,30 @@ const approvalForm = (
 
 const answer = () => logged("answer:elicitation/create").at(-1)?.params;
 
+/** OMP's form for an MCP tool: `Allow tool: mcp__<server>_<tool>` and the arguments it runs with. */
+const mcpApprovalForm = (
+  tool: string,
+  choices: readonly string[] = ["Approve", `Approve ${tool} for this session`, "Deny"],
+): Record<string, unknown> => ({
+  request: "elicitation/create",
+  params: {
+    mode: "form",
+    message: [
+      `Allow tool: ${tool}`,
+      "Origin: MCP server tool",
+      "Arguments:",
+      "{",
+      '  "limit": 3',
+      "}",
+    ].join("\n"),
+    requestedSchema: {
+      type: "object",
+      properties: { value: { type: "string", enum: choices } },
+      required: ["value"],
+    },
+  },
+});
+
 describe("oh-my-pi (OMP) tool approval forms", () => {
   it.each(["full", "auto"] as const)(
     "allows an in-worktree edit at %s without opening an inbox item",
@@ -195,5 +219,68 @@ describe("oh-my-pi (OMP) tool approval forms", () => {
     await reader.turn("Run it");
     expect(asked).toEqual(["user_question"]);
     expect(answer()).toEqual({ action: "decline" });
+  });
+
+  it.each(["full", "auto"] as const)(
+    "allows CodeDen's own MCP tools at %s without opening an inbox question",
+    async (autonomy) => {
+      const { reader } = await open(
+        [mcpApprovalForm("mcp__codeden_suggest_followups"), { stopReason: "end_turn" }],
+        {
+          autonomy,
+          mcpServers: [
+            {
+              transport: "http",
+              name: "codeden",
+              url: "http://127.0.0.1:4000/mcp",
+              headers: { Authorization: "Bearer test" },
+              trusted: true,
+            },
+          ],
+        },
+      );
+      reader.answer = () => {
+        throw new Error(`${autonomy} must not ask for CodeDen's own MCP tools`);
+      };
+      const events = await reader.turn("Suggest followups");
+      expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+      expect(completedOf(events, "approval_request")).toEqual([]);
+    },
+  );
+
+  it("asks for an untrusted MCP tool at Supervised", async () => {
+    const { reader } = await open(
+      [mcpApprovalForm("mcp__sentry_list_issues", ["Approve", "Deny"]), { stopReason: "end_turn" }],
+      {
+        autonomy: "supervised",
+        mcpServers: [{ transport: "http", name: "sentry", url: "https://sentry.example.com/mcp" }],
+      },
+    );
+    const asked: ItemOf<"approval_request">[] = [];
+    reader.answer = (item) => {
+      if (item.kind === "approval_request") asked.push(item);
+      return { kind: "approval", decision: "allow_once" };
+    };
+    await reader.turn("List issues");
+    expect(asked).toMatchObject([{ action: "tool" }]);
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+  });
+
+  it("refuses an untrusted MCP tool in read-only without asking", async () => {
+    const { reader } = await open(
+      [mcpApprovalForm("mcp__sentry_list_issues", ["Approve", "Deny"]), { stopReason: "end_turn" }],
+      {
+        autonomy: "read_only",
+        mcpServers: [{ transport: "http", name: "sentry", url: "https://sentry.example.com/mcp" }],
+      },
+    );
+    reader.answer = () => {
+      throw new Error("read-only must not ask");
+    };
+    const events = await reader.turn("List issues");
+    expect(answer()).toEqual({ action: "accept", content: { value: "Deny" } });
+    expect(completedOf(events, "approval_request")).toMatchObject([
+      { status: "declined", decision: "deny", decidedBy: "policy" },
+    ]);
   });
 });

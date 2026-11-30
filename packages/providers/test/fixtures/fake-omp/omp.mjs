@@ -12,6 +12,7 @@
 //   { "request": "<method>", "params" }   an agent request, waiting for the client's answer
 //   { "hang": true }                      wait for session/cancel (the prompt ends cancelled)
 //   { "switchModel": "..." }              the agent switches its model and announces it
+//   { "switchEffort": "..." }             the agent switches its thought level and announces it
 //   { "error": {...} }                    end the prompt with a JSON-RPC error
 //   { "stopReason": "...", "usage": {} }  how the prompt ends (default end_turn)
 import { appendFileSync, readFileSync } from "node:fs";
@@ -190,6 +191,9 @@ async function prompt(msg) {
       else if (step.switchModel) {
         currentModel = step.switchModel;
         update({ sessionUpdate: "config_option_update", configOptions: setup().configOptions });
+      } else if (step.switchEffort) {
+        currentThinking = step.switchEffort;
+        update({ sessionUpdate: "config_option_update", configOptions: setup().configOptions });
       } else if (step.hang) await hang;
       else if (step.error) {
         send({ id: msg.id, error: step.error });
@@ -251,7 +255,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         update({ sessionUpdate: "config_option_update", configOptions: setup().configOptions });
         return send({ id: msg.id, result: { configOptions: setup().configOptions } });
       }
-      if (msg.params.configId === "thinking") currentThinking = msg.params.value;
+      if (msg.params.configId === "thinking") {
+        currentThinking = msg.params.value;
+        // OMP announces the new thinking level before it answers, like the model option.
+        update({ sessionUpdate: "config_option_update", configOptions: setup().configOptions });
+        return send({ id: msg.id, result: { configOptions: setup().configOptions } });
+      }
       if (msg.params.configId === "mode") currentMode = msg.params.value;
       return send({ id: msg.id, result: { configOptions: setup().configOptions } });
     }

@@ -14,7 +14,6 @@ export interface AcpApprovalDeps {
   mapper: AcpEventMapper;
   cwd: string;
   mcpServers: readonly string[];
-  trustedServers: readonly string[];
   /** The agent's own answer to this request (`AcpExtensions.permission`), if it has one. */
   own?: (call: AcpToolState) => Promise<AcpPermissionResult> | undefined;
 }
@@ -91,8 +90,7 @@ export function select(
  * of kind `other` qualify (`mcpOf`), never a command or an edit titled like one.
  */
 function isTrustedCall(call: AcpToolState, deps: AcpApprovalDeps): boolean {
-  const mcp = mcpOf(call, deps.mcpServers);
-  return mcp !== undefined && deps.trustedServers.includes(mcp.server);
+  return deps.policy.isTrusted(call);
 }
 
 /** The level's name as the transcript shows it. */

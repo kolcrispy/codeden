@@ -87,11 +87,18 @@ export class AcpPolicy {
     if (level === "read_only") this.sessionAllow.clear();
   }
 
-  decide(call: AcpToolState): AcpPolicyDecision {
-    // Only calls of kind `other` can be MCP calls (`mcpOf`): a command or an edit is judged
-    // as one, whatever the agent titled it.
+  /**
+   * A call to one of CodeDen's own (trusted) MCP servers: allowed silently at every level, never
+   * recorded as a decision. Only calls of kind `other` can be MCP calls (`mcpOf`): a command or
+   * an edit is judged as one, whatever the agent titled it.
+   */
+  isTrusted(call: AcpToolState): boolean {
     const mcp = mcpOf(call, this.mcpServers);
-    if (mcp && this.trustedServers.includes(mcp.server)) return ALLOW;
+    return mcp !== undefined && this.trustedServers.includes(mcp.server);
+  }
+
+  decide(call: AcpToolState): AcpPolicyDecision {
+    if (this.isTrusted(call)) return ALLOW;
     if (!this.isReadOnly && !this.planning && this.sessionAllow.has(this.key(call))) return ALLOW;
     const kind = typeof call.kind === "string" ? call.kind : "other";
     if (kind === "execute") return this.shell(call);
@@ -118,6 +125,7 @@ export class AcpPolicy {
       }
       return this.unknown("other", "The agent asks to change its mode");
     }
+    const mcp = mcpOf(call, this.mcpServers);
     return this.unknown(
       mcp ? "tool" : "other",
       mcp ? `The agent asks to run ${mcp.server}: ${mcp.tool}` : "The agent asks before this tool",
