@@ -12,6 +12,7 @@ import type {
 } from "../acp/protocol";
 import { str } from "../util/text";
 import { ompMemoryRoots } from "./memory";
+import { trustedToolCommand } from "./trusted-command";
 
 /**
  * OMP's own tool approval (§11.2). Its extension UI has no approval dialog over ACP, so
@@ -23,10 +24,12 @@ import { ompMemoryRoots } from "./memory";
  * judged from the language and code it shows, the way inline code is judged elsewhere; a
  * truncated code also leaves the question path. MCP tools (`mcp__<server>_<tool>`) are judged
  * from the name alone: CodeDen's own servers run without a question, other servers follow the
- * permission level like any other MCP call. Delegation and OMP's session stores are judged by
- * name; its memory tools are judged as writes to their local store, and an LSP rename always
- * asks because the form names only one of the files it may rewrite. Desktop and browser control
- * always asks, because the level alone can't prove an arbitrary action safe.
+ * permission level like any other MCP call. OMP runs MCP tools as commands, so a bash form whose
+ * whole command is one `mcp__<server>_<tool>` invocation of a trusted server is judged as that
+ * MCP call too. Delegation and OMP's session stores are judged by name; its memory tools are
+ * judged as writes to their local store, and an LSP rename always asks because the form names
+ * only one of the files it may rewrite. Desktop and browser control always asks, because the
+ * level alone can't prove an arbitrary action safe.
  */
 interface ToolApproval {
   call: AcpToolState;
@@ -140,6 +143,20 @@ function toolApproval(
   if (!matched) return undefined;
   // A command with no readable command line is not something the policy can judge safely.
   if (kind === "execute" && !commandOf(matched.call).trim()) return undefined;
+  // OMP runs CodeDen's MCP tools as `mcp__…` commands, which the read-only allowlist refuses:
+  // a form for exactly one such command is judged as the MCP tool, which runs silently.
+  const toolCommand =
+    kind === "execute" && details.command
+      ? trustedToolCommand(details.command, (name) =>
+          host.policy.isTrusted({ toolCallId: matched.call.toolCallId, name, kind: "other" }),
+        )
+      : undefined;
+  if (toolCommand) {
+    return {
+      call: { toolCallId: matched.call.toolCallId, name: toolCommand, kind: "other" },
+      ...answers,
+    };
+  }
   // A rename's workspace edit can reach files the form's one target doesn't name.
   const action = (str(matched.call.rawInput, "action") ?? details.action)?.toLowerCase();
   const lspUnproven =

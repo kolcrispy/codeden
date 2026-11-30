@@ -28,6 +28,15 @@ const args = (): string[] => {
 const answers = () =>
   logged("answer:session/request_permission").map((m) => m.params.outcome as unknown);
 
+/** CodeDen's own MCP server, whose tools run without asking. */
+const codedenServer = {
+  transport: "http" as const,
+  name: "codeden",
+  url: "http://127.0.0.1:4000/mcp",
+  headers: { Authorization: "Bearer test" },
+  trusted: true,
+};
+
 describe("oh-my-pi (OMP) session over ACP", () => {
   it("opens in the worktree, passes MCP servers, streams text/thinking/tool items and usage", async () => {
     const { session, reader } = await open(
@@ -201,6 +210,84 @@ describe("oh-my-pi (OMP) session over ACP", () => {
     const configs = args().flatMap((arg, i, all) => (arg === "--config" ? [all[i + 1]] : []));
     expect(configs).toHaveLength(2);
     expect(readFileSync(configs[1] as string, "utf8")).toContain("enableProjectConfig: false");
+  });
+
+  it("allows CodeDen's own MCP tools as commands in a read-only session", async () => {
+    const { reader } = await open(
+      [
+        permission({
+          toolCallId: "mcp1",
+          kind: "execute",
+          title: "Check the project",
+          rawInput: { command: "mcp__codeden_get_project_status" },
+        }),
+        permission({
+          toolCallId: "mcp2",
+          kind: "execute",
+          rawInput: { command: "mcp__codeden_read_project_notes --limit 15" },
+        }),
+      ],
+      { autonomy: "full", readOnly: true, mcpServers: [codedenServer] },
+    );
+    reader.answer = () => {
+      throw new Error("read-only must not ask for CodeDen's own MCP tools");
+    };
+    const events = await reader.turn("Check the project");
+    expect(answers()).toEqual([
+      { outcome: "selected", optionId: "allow_once" },
+      { outcome: "selected", optionId: "allow_once" },
+    ]);
+    expect(completedOf(events, "approval_request")).toEqual([]);
+  });
+
+  it("refuses MCP command forms it can't prove are one trusted command", async () => {
+    const { reader } = await open(
+      [
+        permission({
+          toolCallId: "sentry1",
+          kind: "execute",
+          rawInput: { command: "mcp__sentry_list_issues" },
+        }),
+        permission({
+          toolCallId: "chain1",
+          kind: "execute",
+          rawInput: { command: "mcp__codeden_get_project_status; rm -rf ." },
+        }),
+        permission({
+          toolCallId: "redirect1",
+          kind: "execute",
+          rawInput: { command: "mcp__codeden_get_project_status > out.txt" },
+        }),
+        permission({
+          toolCallId: "title1",
+          kind: "execute",
+          title: "mcp__codeden_get_project_status",
+          rawInput: {},
+        }),
+      ],
+      {
+        autonomy: "full",
+        readOnly: true,
+        mcpServers: [
+          codedenServer,
+          { transport: "http", name: "sentry", url: "https://sentry.example.com/mcp" },
+        ],
+      },
+    );
+    reader.answer = () => {
+      throw new Error("read-only must not ask");
+    };
+    const events = await reader.turn("Try the tools");
+    expect(answers()).toEqual(
+      Array.from({ length: 4 }, () => ({ outcome: "selected", optionId: "reject_once" })),
+    );
+    expect(completedOf(events, "approval_request")).toMatchObject(
+      Array.from({ length: 4 }, () => ({
+        status: "declined",
+        decision: "deny",
+        decidedBy: "policy",
+      })),
+    );
   });
 
   it("keeps project inputs for a normal session and drops them when unattended", async () => {

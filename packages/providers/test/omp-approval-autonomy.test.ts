@@ -219,6 +219,36 @@ describe("oh-my-pi (OMP) tool approval forms", () => {
     expect(answer()).toEqual({ action: "decline" });
   });
 
+  it("allows a bash form for CodeDen's own MCP tool in a read-only session", async () => {
+    const command = "mcp__codeden_get_project_status";
+    const { reader } = await open(
+      [
+        toolCall("sh1", "bash", "execute", { command }),
+        approvalForm("bash", [`Command: ${command}`]),
+        { stopReason: "end_turn" },
+      ],
+      {
+        autonomy: "full",
+        readOnly: true,
+        mcpServers: [
+          {
+            transport: "http",
+            name: "codeden",
+            url: "http://127.0.0.1:4000/mcp",
+            headers: { Authorization: "Bearer test" },
+            trusted: true,
+          },
+        ],
+      },
+    );
+    reader.answer = () => {
+      throw new Error("read-only must not ask for CodeDen's own MCP tools");
+    };
+    const events = await reader.turn("Check the project");
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+    expect(completedOf(events, "approval_request")).toEqual([]);
+  });
+
   it("asks when a multiline command's form cannot be read in full", async () => {
     const command = "echo safe\nrm -rf C:\\outside";
     const { reader } = await open(
