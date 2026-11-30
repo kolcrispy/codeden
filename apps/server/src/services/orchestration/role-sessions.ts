@@ -149,12 +149,13 @@ export class RoleSessions {
     return null;
   }
 
-  /** Record the setting a session was checked against; a fallback it ran as ends with it. */
+  /** Record the setting a session was checked against; a fallback or substitute it ran as ends. */
   private recordSetting(sessionId: string, roleProvider: string): void {
     this.deps.repo.setStartMeta(sessionId, (meta) => ({
       ...(meta ?? EMPTY_META),
       roleProvider,
       fallback: null,
+      roleHome: null,
     }));
   }
 

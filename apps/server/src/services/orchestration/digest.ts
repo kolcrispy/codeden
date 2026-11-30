@@ -169,12 +169,17 @@ function workLine(w: WorkSummary, now: number): string {
   return parts.filter(Boolean).join(" · ");
 }
 
-function projectLines(s: ProjectStatus, now: number, indent = ""): string[] {
+function projectLines(
+  s: ProjectStatus,
+  now: number,
+  indent = "",
+  opts: { providers?: boolean } = {},
+): string[] {
   const lines: string[] = [];
   const push = (line: string) => lines.push(`${indent}${line}`);
   const factory = factoryLine(s.factory);
   if (factory) push(factory);
-  const providers = providersLine(s.providers);
+  const providers = opts.providers === false ? null : providersLine(s.providers);
   if (providers) push(providers);
   push(s.running.length ? `Running (${s.running.length}):` : "Running: none");
   for (const w of s.running) push(workLine(w, now));
@@ -246,10 +251,15 @@ export function renderOverviewDigest(
   timeZone = machineTimezone(),
 ): string {
   const lines: string[] = [];
+  // The providers belong to the runner, not a project: say it once, not once per project (#30).
+  const providerLine = providersLine(
+    o.projects.find((p) => p.providers.length > 0)?.providers ?? [],
+  );
+  if (providerLine) lines.push(providerLine);
   if (o.projects.length === 0) lines.push("No projects yet.");
   for (const p of o.projects) {
     lines.push(`## ${p.project.name} (${p.project.id})`);
-    lines.push(...projectLines(p, now));
+    lines.push(...projectLines(p, now, "", { providers: false }));
   }
   if (o.sharedWork.length) {
     lines.push(

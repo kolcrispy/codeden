@@ -163,6 +163,7 @@ describe("status digest (§8.4)", () => {
     const other = buildProjectStatus({
       project: project("p2", "Blog"),
       work: [work({ projectId: "p2", id: "s3", sessionId: "s3" })],
+      providers: status.providers,
       scheduled: [],
       inbox: [],
       outcomes: [],
@@ -182,6 +183,8 @@ describe("status digest (§8.4)", () => {
     expect(text).toContain("## Blog (p2)");
     expect(text).toContain("Same work in several projects: automation:security-audit (2 projects)");
     expect(text).toContain('- p2: "Nightly run done"');
+    // The providers belong to the runner, not a project: the overview says it once (#30).
+    expect(text.match(/^Providers:/gm)).toHaveLength(1);
   });
 
   it("renders notices one per line and formats ages", () => {

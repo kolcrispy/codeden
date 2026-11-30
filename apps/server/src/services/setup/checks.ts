@@ -1,5 +1,10 @@
 import type { SetupToolId } from "@codeden/contracts";
-import { CLAUDE_MIN_VERSION, CODEX_MIN_VERSION, isElectronRuntime } from "@codeden/providers";
+import {
+  CLAUDE_MIN_VERSION,
+  CODEX_MIN_VERSION,
+  claudeLaunchProblem,
+  isElectronRuntime,
+} from "@codeden/providers";
 import { detectBrowser } from "./browsers";
 import { base, type CheckEnv, type CheckResult, installFix, MIN_NODE_MAJOR } from "./check-base";
 import { checkCursor } from "./check-cursor";
@@ -69,6 +74,17 @@ export async function checkClaude({
   };
   const old = outdated(installed, CLAUDE_MIN_VERSION, "claude update");
   if (old) return old;
+  // A shim sessions cannot launch is not ready, though its `--version` and login answer: the
+  // setup status must say what detection says, or Settings calls it ready (#30).
+  const launch = claudeLaunchProblem(tool.command);
+  if (launch) {
+    return {
+      ...installed,
+      state: "missing",
+      message: launch,
+      fix: installFix("claude", platform),
+    };
+  }
   const login = loginFix("claude", shell, tool.path);
   const status = await exec(tool.path, ["auth", "status"], { timeoutMs: 10_000 });
   const auth = parseClaudeAuth(status.stdout);

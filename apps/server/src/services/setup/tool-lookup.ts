@@ -3,6 +3,7 @@ import {
   brokenInstallMessage,
   type ExecutableLookup,
   type LocateOptions,
+  type ResolvedCommand,
   shellCommandLine,
 } from "@codeden/providers";
 import type { Exec, ExecResult } from "../exec";
@@ -68,7 +69,13 @@ type CheckResult = Omit<SetupCheck, "durationMs">;
 
 /** A working copy, or the finished check for a tool that is missing or broken. */
 export type ToolLookup =
-  | { found: true; path: string; version: string | null; extra: Pick<SetupCheck, "broken"> }
+  | {
+      found: true;
+      path: string;
+      command: ResolvedCommand;
+      version: string | null;
+      extra: Pick<SetupCheck, "broken">;
+    }
   | { found: false; result: CheckResult };
 
 /**
@@ -85,7 +92,13 @@ export async function lookupTool(
   const lookup = await locate(name, locateOpts);
   const extra = lookup.broken.length > 0 ? { broken: lookup.broken } : {};
   if (lookup.command) {
-    return { found: true, path: lookup.command.path, version: lookup.version, extra };
+    return {
+      found: true,
+      path: lookup.command.path,
+      command: lookup.command,
+      version: lookup.version,
+      extra,
+    };
   }
   if (lookup.broken.length === 0) {
     return { found: false, result: { ...check, state: "missing", ...notInstalled } };

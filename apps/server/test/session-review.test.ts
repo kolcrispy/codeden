@@ -353,6 +353,21 @@ describe("reviewing a session with another agent", () => {
     expect(env.repo.list().filter((s) => s.forkedFrom?.kind === "review")).toHaveLength(1);
   });
 
+  it("refuses a reviewer provider that cannot take new work (#30)", async () => {
+    const sessions = services();
+    sessions.setProviderRunnable((id) => readiness(id !== "codex"));
+    const src = source();
+
+    await expect(sessions.review(src.id, { provider: "codex" })).rejects.toMatchObject({
+      status: 400,
+      code: "provider_unavailable",
+      message: expect.stringContaining("not launchable"),
+    });
+    // Refused before the checkpoint was read, the brief written or a session created.
+    expect(calls).toEqual([]);
+    expect(env.repo.list().filter((s) => s.forkedFrom)).toEqual([]);
+  });
+
   it("fails when the source runs a turn while the review is set up", async () => {
     const sessions = services();
     const src = source();
@@ -394,3 +409,15 @@ describe("reviewing a session with another agent", () => {
     expect(reviewTitle(s)).toBe("Review: Fix it");
   });
 });
+
+/** The factory's readiness answer for one provider, with a reason it can't start. */
+function readiness(runnable: boolean) {
+  return {
+    runnable,
+    reason: runnable ? null : "not launchable",
+    until: null,
+    detail: null,
+    fix: null,
+    message: runnable ? null : "Codex is not launchable: it is a shell shim",
+  };
+}
