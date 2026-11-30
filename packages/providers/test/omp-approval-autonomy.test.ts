@@ -333,6 +333,130 @@ describe("oh-my-pi (OMP) tool approval forms", () => {
   });
 
   it.each(["full", "auto"] as const)(
+    "allows an unmapped native tool at %s without opening a question",
+    async (autonomy) => {
+      const { reader } = await open([approvalForm("commit", []), { stopReason: "end_turn" }], {
+        autonomy,
+      });
+      reader.answer = () => {
+        throw new Error(`${autonomy} must not ask about a native tool approval`);
+      };
+      const events = await reader.turn("Commit it");
+      expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+      expect(completedOf(events, "user_question")).toEqual([]);
+      expect(completedOf(events, "approval_request")).toMatchObject([
+        {
+          action: "tool",
+          status: "completed",
+          decision: "allow_once",
+          decidedBy: "policy",
+        },
+      ]);
+    },
+  );
+
+  it("asks for an unmapped native tool at Supervised", async () => {
+    const { reader } = await open([approvalForm("commit", []), { stopReason: "end_turn" }], {
+      autonomy: "supervised",
+    });
+    const asked: ItemOf<"approval_request">[] = [];
+    reader.answer = (item) => {
+      if (item.kind === "approval_request") asked.push(item);
+      return { kind: "approval", decision: "allow_once" };
+    };
+    await reader.turn("Commit it");
+    expect(asked).toMatchObject([{ action: "tool", toolName: "commit" }]);
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+  });
+
+  it("refuses an unmapped native tool in read-only and in plan mode without asking", async () => {
+    for (const options of [
+      { autonomy: "read_only" as const },
+      { autonomy: "full" as const, planMode: true },
+    ]) {
+      const { reader } = await open(
+        [approvalForm("commit", []), { stopReason: "end_turn" }],
+        options,
+      );
+      reader.answer = () => {
+        throw new Error("read-only and plan mode never ask");
+      };
+      const events = await reader.turn("Commit it");
+      expect(answer()).toEqual({ action: "accept", content: { value: "Deny" } });
+      expect(completedOf(events, "user_question")).toEqual([]);
+      expect(completedOf(events, "approval_request")).toMatchObject([
+        { status: "declined", decision: "deny", decidedBy: "policy" },
+      ]);
+    }
+  });
+
+  it("allows a bare form for a name CodeDen has never seen at Full", async () => {
+    const { reader } = await open([approvalForm("frobnicate", []), { stopReason: "end_turn" }], {
+      autonomy: "full",
+    });
+    reader.answer = () => {
+      throw new Error("Full must not ask about an unknown bare tool approval");
+    };
+    const events = await reader.turn("Frobnicate");
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+    expect(completedOf(events, "user_question")).toEqual([]);
+    expect(completedOf(events, "approval_request")).toMatchObject([
+      { action: "tool", status: "completed", decidedBy: "policy" },
+    ]);
+  });
+
+  it("asks for an unmapped native tool that names a file outside the worktree", async () => {
+    const outside = path.join(path.parse(omp.dir).root, "codeden-outside-commit.ts");
+    const { reader } = await open(
+      [
+        toolCall("commit1", "commit", "other", { files: [outside] }),
+        approvalForm("commit", [`File: ${outside}`]),
+        { stopReason: "end_turn" },
+      ],
+      { autonomy: "full" },
+    );
+    const asked: ItemOf<"approval_request">[] = [];
+    reader.answer = (item) => {
+      if (item.kind === "approval_request") asked.push(item);
+      return { kind: "approval", decision: "allow_once" };
+    };
+    await reader.turn("Commit it");
+    expect(asked).toMatchObject([{ action: "outside_worktree", paths: [outside] }]);
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+  });
+
+  it("judges an unmapped native tool's command form as that command", async () => {
+    const { reader } = await open(
+      [approvalForm("read", ["Command: git status"]), { stopReason: "end_turn" }],
+      { autonomy: "read_only" },
+    );
+    reader.answer = () => {
+      throw new Error("read-only must not ask for a reading command");
+    };
+    const events = await reader.turn("Read it");
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+    expect(completedOf(events, "user_question")).toEqual([]);
+    expect(completedOf(events, "approval_request")).toMatchObject([
+      { action: "command", status: "completed", decidedBy: "policy" },
+    ]);
+  });
+
+  it("keeps an unmapped native tool's truncated form on the question path", async () => {
+    const { reader } = await open(
+      [approvalForm("commit", ["File: src/app.ts[…12ch elided…]"]), { stopReason: "end_turn" }],
+      { autonomy: "full" },
+    );
+    const asked: string[] = [];
+    reader.answer = (item) => {
+      asked.push(item.kind);
+      return { kind: "approval", decision: "deny" };
+    };
+    await reader.turn("Commit it");
+    expect(asked).toEqual(["user_question"]);
+    expect(answer()).toEqual({ action: "decline" });
+  });
+
+  it.each(["full", "auto"] as const)(
     "allows an ordinary eval at %s without opening an inbox question",
     async (autonomy) => {
       const code = "const total = 6 * 7;\nconsole.log(total);";
