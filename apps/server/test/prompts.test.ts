@@ -10,7 +10,7 @@ import { askUser } from "../src/mcp/tools/ask-user";
 import { triageIssue } from "../src/mcp/tools/pm/github";
 import { startSession } from "../src/mcp/tools/pm/sessions";
 import { issueSessionPrompt, triageRequestText } from "../src/services/automations/triage-prompts";
-import { UNTRUSTED_INPUT } from "../src/services/factory/prompts";
+import { reviewerPrompt, UNTRUSTED_INPUT } from "../src/services/factory/prompts";
 import { clipKeepingEnd, renderNotices } from "../src/services/orchestration/digest";
 import { rolePrompt } from "../src/services/orchestration/prompts";
 
@@ -486,5 +486,20 @@ Should I also remove the old cookie?`;
       },
     };
     expect(renderNotices([finished])).toContain('Should I also remove the old cookie?"');
+  });
+});
+
+describe("the factory reviewer prompt (#47)", () => {
+  it("sends a provider or capability change through every doc enumeration", () => {
+    const text = reviewerPrompt(
+      { id: "i1", title: "Add a provider", acceptanceCriteria: [] } as never,
+      "v",
+      null,
+      "main",
+      false,
+    );
+    expect(text).toMatch(
+      /A change that adds or changes a provider, or its capabilities, must check every provider enumeration \(AGENTS\.md, docs\/orchestration\.md, docs\/workbench\.md, docs\/security\.md\) stays true\./,
+    );
   });
 });
