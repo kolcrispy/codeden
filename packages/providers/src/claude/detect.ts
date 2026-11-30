@@ -5,7 +5,7 @@ import {
   lookupForDetect,
   outdatedVersionMessage,
 } from "../util/detect-exe";
-import { runCommand } from "../util/exec";
+import { type ResolvedCommand, runCommand } from "../util/exec";
 import { compareVersions } from "../util/version";
 
 /** Oldest Claude Code version the adapter is tested against (pinned SDK 0.3.330). */
@@ -76,12 +76,9 @@ export async function detectClaude(opts: ClaudeDetectOptions = {}): Promise<Prov
   // `classify` sends .cmd/.bat shims here when they have no Node entry point to unwrap. Running
   // `claude --version` through cmd.exe works for them, but a session's SDK is pointed at the
   // file and fails ("Cannot launch ... directly"), so reject them before auth is asked.
-  if (exe.kind === "shell-script") {
-    issues.push({
-      code: "launch_unsupported",
-      message: `Claude Code (\`${exe.path}\`) cannot be launched by CodeDen: it is a shell shim, not the native binary or a Node entry point. Install Claude Code with its native installer or npm, or remove the leftover shim.`,
-      fix: INSTALL,
-    });
+  const launchProblem = claudeLaunchProblem(exe);
+  if (launchProblem) {
+    issues.push({ code: "launch_unsupported", message: launchProblem, fix: INSTALL });
     return { ...status, installed: true, version, executablePath, supported, ...broken, issues };
   }
   const authRun = await runCommand(exe, ["auth", "status"], { timeoutMs });
@@ -118,6 +115,17 @@ export async function detectClaude(opts: ClaudeDetectOptions = {}): Promise<Prov
     ...broken,
     issues,
   };
+}
+
+/**
+ * Why this copy of Claude Code cannot be launched by a session, or null when it can. The SDK
+ * is pointed at the native binary or at the Node entry point of an npm shim; a `.cmd`/`.bat`
+ * shim with neither (`shell-script`) fails with "Cannot launch ... directly". Detection and
+ * the setup status share this answer, so Settings never calls a shim ready (#30).
+ */
+export function claudeLaunchProblem(cmd: ResolvedCommand): string | null {
+  if (cmd.kind !== "shell-script") return null;
+  return `Claude Code (\`${cmd.path}\`) cannot be launched by CodeDen: it is a shell shim, not the native binary or a Node entry point. Install Claude Code with its native installer or npm, or remove the leftover shim.`;
 }
 
 /** Parse `claude auth status` JSON (`loggedIn`, `authMethod`, `email`, `loginExpiresAt`). */

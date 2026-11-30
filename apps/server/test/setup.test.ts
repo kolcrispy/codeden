@@ -467,6 +467,43 @@ describe("installed but broken, and the resolved sign-in command", () => {
     expect(claude?.broken).toBeUndefined();
   });
 
+  it("reports a shell shim sessions cannot launch as not ready (#30)", async () => {
+    const shim: ExecutableLookup = {
+      command: { kind: "shell-script", path: BROKEN_SHIM },
+      version: "2.1.318",
+      broken: [],
+    };
+    // The shim answers `auth status` fine; only launching a session with it fails.
+    const signedIn = {
+      ...happy,
+      "claude.cmd auth status": {
+        stdout: JSON.stringify({
+          loggedIn: true,
+          authMethod: "claude.ai",
+          loginExpiresAt: "2026-12-08T00:00:00Z",
+        }),
+      },
+    };
+    const calls: string[] = [];
+    const setup = service(signedIn, {
+      calls,
+      locate: fakeLocate(happy, { claude: shim }),
+    });
+
+    const status = await setup.status();
+    const claude = status.checks.find((c) => c.id === "claude");
+
+    // The setup status is what Settings shows as ready: it must agree with detection, which
+    // refuses a shim a session cannot launch.
+    expect(claude).toMatchObject({ state: "missing", installed: true, version: "2.1.318" });
+    expect(claude?.message).toMatch(/launch/i);
+    expect(claude?.message).toContain(BROKEN_SHIM);
+    expect(claude?.fix?.kind).toBe("install");
+    expect(status.ready).toBe(false);
+    // The launch is decided before the login is asked: the shim's answer changes nothing.
+    expect(calls.some((c) => c.includes("auth status"))).toBe(false);
+  });
+
   it("explains an unreadable login state with the underlying error", async () => {
     const setup = service({
       ...happy,

@@ -5,6 +5,7 @@ import {
   type ItemRecord,
   type ListSessionsQuery,
   type NewEvent,
+  type ReasoningEffort,
   type Session,
   SessionStartMeta,
   type ThreadItemsPage,
@@ -55,6 +56,21 @@ export interface PendingStart {
 }
 
 /**
+ * On an orchestrator or PM session that started on another provider because the one its role's
+ * defaults name couldn't take new work (§10.1): where the role belongs, and why it is not
+ * there. Kept so a later start can return to the primary once it is ready again.
+ */
+export interface RoleHomeStart {
+  /** The provider the role's defaults name: its project's default, else its setting. */
+  provider: string;
+  /** The model and effort those defaults name for that provider, kept for the way back. */
+  model: string | null;
+  effort: ReasoningEffort | null;
+  /** Why this start chose another provider: the provider's readiness message. */
+  reason: string;
+}
+
+/**
  * Start metadata as stored: the public `SessionStartMeta` plus a pending start, the PR
  * feedback already sent per PR number (`PrFeedbackService`) and, for the orchestrator and PMs,
  * whether their latest turn carries the user's request (`LoopGuard`).
@@ -81,6 +97,13 @@ export type StoredStartMeta = SessionStartMeta & {
    * its usage limit (`RoleFallback`): where the role goes back to, and when.
    */
   fallback?: RoleFallback | null;
+  /**
+   * On an orchestrator or PM session started on another provider because the one its role's
+   * defaults name couldn't take new work (§10.1): the primary provider/model and the reason,
+   * kept so a later start can return there. Null once the role's setting names this session's
+   * provider, so it is no longer a substitute.
+   */
+  roleHome?: RoleHomeStart | null;
   /** A fork's workspace plan (§9): prepared before any start until the worktree exists. */
   forkStart?: ForkStart | null;
   /**

@@ -81,6 +81,42 @@ describe("role sessions: moving the orchestrator or a PM to another provider (§
   );
 
   it(
+    "records the role's home provider and model when it starts on a substitute (#30)",
+    withRoles(async ({ roles, repo, sessions, set }) => {
+      await set({ providers: { pm: { provider: "claude", model: "opus" } } });
+      const why = "Claude Code is not launchable: it is a shell shim";
+      sessions.setProviderRunnable((provider) =>
+        provider === "claude"
+          ? {
+              runnable: false,
+              reason: "not launchable",
+              until: null,
+              detail: null,
+              fix: null,
+              message: why,
+            }
+          : {
+              runnable: true,
+              reason: null,
+              until: null,
+              detail: null,
+              fix: null,
+              message: null,
+            },
+      );
+
+      const pm = await roles.ensure("pm", "p1");
+
+      // Codex can start, so the PM runs there; its start metadata keeps where it belongs.
+      expect(pm.provider).toBe("codex");
+      expect(repo.find(pm.id)?.startMeta).toMatchObject({
+        roleProvider: "claude",
+        roleHome: { provider: "claude", model: "opus", effort: null, reason: why },
+      });
+    }),
+  );
+
+  it(
     "keeps the session for Auto, for the other role's setting and for a provider the runner lacks",
     withRoles(async ({ roles, repo, set, settle }) => {
       const pm = await roles.ensure("pm", "p1");

@@ -402,6 +402,21 @@ describe("handing a session off", () => {
     expect(env.repo.list().filter((s) => s.forkedFrom)).toEqual([]);
   });
 
+  it("refuses a target provider that cannot take new work (#30)", async () => {
+    const { sessions } = services();
+    sessions.setProviderRunnable((id) => readiness(id !== "codex"));
+    const src = source();
+
+    await expect(sessions.handoff(src.id, { provider: "codex" })).rejects.toMatchObject({
+      status: 400,
+      code: "provider_unavailable",
+      message: expect.stringContaining("not launchable"),
+    });
+    // Refused before the checkpoint was read, the brief written or a session created.
+    expect(calls).toEqual([]);
+    expect(env.repo.list().filter((s) => s.forkedFrom)).toEqual([]);
+  });
+
   it("keeps a planning session planning on a provider that can plan", async () => {
     const { sessions } = services();
     const { sessionId } = await sessions.handoff(source({ planMode: true }).id, {
@@ -530,3 +545,15 @@ describe("a handoff whose first start fails", () => {
     expect(env.repo.find(id)?.startMeta?.handoffBrief).toBeNull();
   });
 });
+
+/** The factory's readiness answer for one provider, with a reason it can't start. */
+function readiness(runnable: boolean) {
+  return {
+    runnable,
+    reason: runnable ? null : "not launchable",
+    until: null,
+    detail: null,
+    fix: null,
+    message: runnable ? null : "Codex is not launchable: it is a shell shim",
+  };
+}

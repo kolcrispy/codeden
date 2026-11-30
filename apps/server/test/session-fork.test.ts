@@ -698,7 +698,36 @@ describe("forking from an earlier turn", () => {
     });
     expect(calls).toEqual([]);
   });
+
+  it("refuses a source whose provider cannot take new work (#30)", async () => {
+    const { sessions } = services();
+    sessions.setProviderRunnable((id) => readiness(id !== "claude"));
+    const src = source();
+    script.checkpoints[src.id] = [0, 1];
+    const before = env.repo.list({}).length;
+
+    await expect(sessions.fork(src.id, {})).rejects.toMatchObject({
+      status: 400,
+      code: "provider_unavailable",
+      message: expect.stringContaining("not launchable"),
+    });
+    expect(env.repo.list({}).length).toBe(before);
+    // Refused before the conversation was copied or anything was prepared.
+    expect(calls).toEqual([]);
+  });
 });
+
+/** The factory's readiness answer for one provider, with a reason it can't start. */
+function readiness(runnable: boolean) {
+  return {
+    runnable,
+    reason: runnable ? null : "not launchable",
+    until: null,
+    detail: null,
+    fix: null,
+    message: runnable ? null : "Claude Code is not launchable: it is a shell shim",
+  };
+}
 
 function checkpointEvent(sessionId: string, index: number) {
   return {

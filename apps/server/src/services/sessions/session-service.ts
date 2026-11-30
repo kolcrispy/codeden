@@ -273,9 +273,11 @@ export class SessionService {
       pending: queued
         ? { input: req.input && this.externalize(session, req.input), workspace }
         : null,
-      // What a role session is compared with when its role's provider setting changes.
+      // What a role session is compared with when its role's provider setting changes, and
+      // where it belongs when this start had to substitute a provider that wasn't ready.
       ...(req.role !== "agent" && {
         roleProvider: this.deps.settings.get().providers[req.role].provider,
+        ...this.roleHome(req, session.provider, project ? projectDefaultProvider(project) : null),
       }),
     };
     repo.create(session, meta);
@@ -293,8 +295,11 @@ export class SessionService {
    */
   async fork(id: string, req: ForkSessionRequest): Promise<ForkSessionResponse> {
     const { repo, projects } = this.deps;
-    await this.sourceProjectChecked(id);
-    const plan = await planFork({ repo, projects, runner: this.runnerOf(id) }, id, req);
+    const source = await this.sourceProjectChecked(id);
+    const runner = this.runnerOf(id);
+    // Before the conversation is copied: nothing starts on a provider that can't run now.
+    this.assertProviderRunnable(source.provider, runner);
+    const plan = await planFork({ repo, projects, runner }, id, req);
     repo.create(plan.session, plan.meta);
     this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
     return { sessionId: plan.session.id };
@@ -309,7 +314,10 @@ export class SessionService {
   async handoff(id: string, req: HandoffSessionRequest): Promise<HandoffSessionResponse> {
     const { repo, projects, utility } = this.deps;
     await this.sourceProjectChecked(id);
-    const plan = await planHandoff({ repo, projects, runner: this.runnerOf(id), utility }, id, req);
+    const runner = this.runnerOf(id);
+    // Before the checkpoint and the brief: a target that can't start creates nothing.
+    this.assertProviderRunnable(req.provider, runner);
+    const plan = await planHandoff({ repo, projects, runner, utility }, id, req);
     repo.create(plan.session, plan.meta);
     this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
     return { sessionId: plan.session.id };
@@ -324,16 +332,20 @@ export class SessionService {
   async review(id: string, req: ReviewSessionRequest): Promise<ReviewSessionResponse> {
     const { repo, projects } = this.deps;
     await this.sourceProjectChecked(id);
-    const plan = await planReview({ repo, projects, runner: this.runnerOf(id) }, id, req);
+    const runner = this.runnerOf(id);
+    // Before the checkpoint and the brief: a reviewer that can't start creates nothing.
+    this.assertProviderRunnable(req.provider, runner);
+    const plan = await planReview({ repo, projects, runner }, id, req);
     repo.create(plan.session, plan.meta);
     this.launchInBackground(plan.session.id, undefined, plan.start.workspace, plan.start.fork);
     return { sessionId: plan.session.id };
   }
 
   /** Fork, handoff and review refuse a project that isn't a git repository: check it first. */
-  private async sourceProjectChecked(sessionId: string): Promise<void> {
-    const projectId = this.deps.repo.find(sessionId)?.session.projectId;
-    if (projectId) await this.deps.projectChecks?.current(projectId);
+  private async sourceProjectChecked(sessionId: string): Promise<Session> {
+    const session = this.deps.repo.get(sessionId);
+    if (session.projectId) await this.deps.projectChecks?.current(session.projectId);
+    return session;
   }
 
   /** Start a queued session whose blockers finished (called by the queue). */
@@ -803,15 +815,51 @@ export class SessionService {
     return this.providerRunnable(provider).runnable;
   }
 
-  /** Refuse a start on a provider detection says can't take new work, before the session exists. */
-  private assertProviderRunnable(provider: string): void {
-    if (!this.deps.runner.isConnected() || !this.providerRunnable) return;
+  /**
+   * Refuse a start on a provider detection says can't take new work, before the session exists.
+   * Only the home runner's providers are detected here: a session on another runner is left to
+   * that runner's own start.
+   */
+  private assertProviderRunnable(provider: string, runner?: RunnerPort): void {
+    if ((runner && runner !== this.deps.runner) || !this.deps.runner.isConnected()) return;
+    if (!this.providerRunnable) return;
     const readiness = this.providerRunnable(provider);
     if (readiness.runnable) return;
     throw badRequest(
       `Provider ${provider} can't start a session now: ${readiness.message ?? "not ready"}. Re-check it in Settings or choose another provider.`,
       "provider_unavailable",
     );
+  }
+
+  /**
+   * Where an orchestrator's or PM's session belongs when this start had to substitute another
+   * provider because the configured one wasn't ready (§10.1): the primary provider and the
+   * model its defaults name, and why it started elsewhere. A named provider is deliberate, and
+   * agent sessions have no role defaults, so both record nothing.
+   */
+  private roleHome(
+    req: StartSessionRequest,
+    provider: string,
+    projectDefault: string | null,
+  ): Pick<StoredStartMeta, "roleHome"> {
+    if (req.role === "agent" || (req.provider && req.provider !== "auto")) return {};
+    const primary = this.configuredProvider(req.role, projectDefault);
+    if (!primary || primary === provider) return {};
+    const readiness = this.deps.runner.isConnected() ? this.providerRunnable?.(primary) : undefined;
+    if (readiness?.runnable !== false) return {};
+    const defaults = roleModelDefaults(
+      this.deps.settings.get().providers[req.role],
+      primary,
+      this.provider(primary),
+    );
+    return {
+      roleHome: {
+        provider: primary,
+        model: defaults.model,
+        effort: defaults.effort,
+        reason: readiness.message ?? "not ready",
+      },
+    };
   }
 
   /**
