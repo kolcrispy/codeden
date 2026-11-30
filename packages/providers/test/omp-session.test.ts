@@ -226,6 +226,11 @@ describe("oh-my-pi (OMP) session over ACP", () => {
           kind: "execute",
           rawInput: { command: "mcp__codeden_read_project_notes --limit 15" },
         }),
+        permission({
+          toolCallId: "mcp3",
+          kind: "execute",
+          rawInput: { command: "mcp__codeden_record_note 'bugs | triage'" },
+        }),
       ],
       { autonomy: "full", readOnly: true, mcpServers: [codedenServer] },
     );
@@ -234,6 +239,7 @@ describe("oh-my-pi (OMP) session over ACP", () => {
     };
     const events = await reader.turn("Check the project");
     expect(answers()).toEqual([
+      { outcome: "selected", optionId: "allow_once" },
       { outcome: "selected", optionId: "allow_once" },
       { outcome: "selected", optionId: "allow_once" },
     ]);
@@ -264,6 +270,16 @@ describe("oh-my-pi (OMP) session over ACP", () => {
           title: "mcp__codeden_get_project_status",
           rawInput: {},
         }),
+        permission({
+          toolCallId: "subst1",
+          kind: "execute",
+          rawInput: { command: "mcp__codeden_get_project_status $(rm -rf .)" },
+        }),
+        permission({
+          toolCallId: "glob1",
+          kind: "execute",
+          rawInput: { command: "mcp__codeden_*" },
+        }),
       ],
       {
         autonomy: "full",
@@ -279,10 +295,10 @@ describe("oh-my-pi (OMP) session over ACP", () => {
     };
     const events = await reader.turn("Try the tools");
     expect(answers()).toEqual(
-      Array.from({ length: 4 }, () => ({ outcome: "selected", optionId: "reject_once" })),
+      Array.from({ length: 6 }, () => ({ outcome: "selected", optionId: "reject_once" })),
     );
     expect(completedOf(events, "approval_request")).toMatchObject(
-      Array.from({ length: 4 }, () => ({
+      Array.from({ length: 6 }, () => ({
         status: "declined",
         decision: "deny",
         decidedBy: "policy",
