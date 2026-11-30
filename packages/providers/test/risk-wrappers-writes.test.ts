@@ -343,5 +343,7 @@ describe("interpreter one-liners", () => {
     expect(inlineCodeWrites("print(open('/a/b').read())")).toEqual([]);
     expect(inlineCodeWrites("fs.writeFileSync('x', 'https://example.com/a')")).toEqual([]);
     expect(inlineCodeWrites("fs.rmSync('C:\\\\a\\\\b')")).toEqual(["C:\\a\\b"]);
+    expect(inlineCodeWrites("write('/a/b', 'x')")).toEqual([]);
+    expect(inlineCodeWrites("await write('/a/b', 'x')", true)).toEqual(["/a/b"]);
   });
 });

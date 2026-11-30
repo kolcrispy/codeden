@@ -1,5 +1,6 @@
 import type { ApprovalAction, AutonomyLevel, SessionOptions } from "@codeden/contracts";
-import { asksAtEveryLevel, mostSevere, touchesCodeden } from "../policy/assessment";
+import { asksAtEveryLevel, mostSevere, SAFE, touchesCodeden } from "../policy/assessment";
+import { inlineCodeCommands, inlineCodePaths, inlineCodeWrites } from "../policy/inline-code";
 import { readOnlyCommandDenial } from "../policy/read-only";
 import {
   classifyCommand,
@@ -54,9 +55,10 @@ export const WRITE_KINDS = new Set(["edit", "delete", "move"]);
  * - supervised -> every edit and command goes to the user, plus anything risky
  * - auto       -> only risky calls go to the user
  * - full       -> only writes outside the worktree go to the user
- * While planning, edits and writing commands are refused at every level. Tools of CodeDen's
- * own (trusted) MCP servers never ask; other MCP and unknown tools ask under supervised and
- * are refused for read-only sessions.
+ * While planning, edits and writing commands are refused at every level. An OMP `eval` call is
+ * judged as code (its writes, reads and commands), and read-only and plan-mode sessions refuse
+ * it. Tools of CodeDen's own (trusted) MCP servers never ask; other MCP and unknown tools ask
+ * under supervised and are refused for read-only sessions.
  */
 export class AcpPolicy {
   private readonly sessionAllow = new Set<string>();
@@ -140,10 +142,14 @@ export class AcpPolicy {
   private shell(call: AcpToolState): AcpPolicyDecision {
     const command = commandOf(call);
     const dir = workdirOf(call, this.ctx.cwd);
+    if (call.name === "eval" && (this.isReadOnly || this.planning)) {
+      return { kind: "deny", message: `${this.readOnlyPrefix()}: eval code is not allowed.` };
+    }
     // The folder first (#613), so an ordinary risk Full allows can't hide a run outside the worktree.
     const risk = mostSevere([
       workdirRisk([command], dir, this.ctx),
       classifyCommand(command, { ...this.ctx, dir }),
+      this.evalRisk(call),
     ]);
     if (this.isReadOnly || this.planning) {
       if (touchesCodeden(risk) && this.isReadOnly) return this.credentialsDenial();
@@ -153,6 +159,26 @@ export class AcpPolicy {
       if (this.isReadOnly) return ALLOW;
     }
     return this.gate(risk, "command");
+  }
+
+  /**
+   * What an OMP `eval` call's code may do, read from its text (`../policy/inline-code`): each
+   * writing call's rooted target as a write, each path it names as a read, and each command it
+   * runs as a command. A heuristic, so code it can't read still asks at Supervised and is refused
+   * in read-only sessions; what it can't judge is never silently allowed.
+   */
+  private evalRisk(call: AcpToolState): RiskAssessment {
+    if (call.name !== "eval") return SAFE;
+    const code = str(call.rawInput, "code") ?? "";
+    if (!code.trim()) return SAFE;
+    const at = { ...this.ctx, dir: workdirOf(call, this.ctx.cwd) };
+    const found: RiskAssessment[] = [];
+    for (const target of inlineCodeWrites(code, true)) found.push(classifyWrite(target, at));
+    for (const target of inlineCodePaths(code)) found.push(classifyRead(target, at));
+    for (const command of inlineCodeCommands(code, evalBin(call))) {
+      found.push(classifyCommand(command, at));
+    }
+    return mostSevere(found);
   }
 
   private edit(call: AcpToolState): AcpPolicyDecision {
@@ -236,4 +262,14 @@ export class AcpPolicy {
     const paths = pathsOf(call, this.ctx.cwd).sort().join("\n");
     return `${kind}:${call.name ?? ""}:${paths || (call.title ?? "")}`;
   }
+}
+
+/** The interpreter whose inline-code rules read an `eval` call's code: JavaScript by default. */
+function evalBin(call: AcpToolState): string {
+  const language = str(call.rawInput, "language")?.toLowerCase() ?? "";
+  if (language.startsWith("py")) return "python";
+  if (language.startsWith("ruby")) return "ruby";
+  if (language.startsWith("php")) return "php";
+  if (language.startsWith("perl")) return "perl";
+  return "node";
 }
