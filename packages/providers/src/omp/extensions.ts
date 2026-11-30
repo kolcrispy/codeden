@@ -1,15 +1,20 @@
 import { randomUUID } from "node:crypto";
 import type { ItemOf, RuntimeResponse, UserQuestion } from "@codeden/contracts";
+import { select } from "../acp/approvals";
 import { elicitationContent, elicitationForm } from "../acp/elicitation";
 import type { AcpExtensionHost, AcpExtensions } from "../acp/extensions";
+import type { AcpToolState } from "../acp/items";
 import type {
   AcpElicitationRequest,
   AcpElicitationResult,
   AcpElicitationSchema,
+  AcpPermissionRequest,
+  AcpPermissionResult,
 } from "../acp/protocol";
-import { shorten } from "../util/text";
+import { shorten, str } from "../util/text";
 import { answerToolApproval, choicesOf } from "./approval-form";
 import { observeOmpTask } from "./subagents";
+import { trustedToolCommand } from "./trusted-command";
 
 /** The title OMP's extension UI gives plan approval's "yes" choice. */
 const APPROVE = "Approve and execute";
@@ -23,13 +28,36 @@ const PLAN_APPROVAL = /^Approve plan "([^"]+)" and start implementation\?/s;
  *   Refusing, cancelling or failing to read a form never accepts it.
  * - `toolCall`: a `task` call becomes a subagent card and its own child thread; its session
  *   file supplies the transcript after it finishes.
+ * - `permission`: OMP runs MCP tools as commands (`mcp__<server>_<tool> …`), so an ask about one
+ *   arrives as an `execute` call. A call that is exactly one command of a CodeDen-trusted server
+ *   is that MCP tool and is allowed silently, as native MCP calls are on other providers.
  * - `clientCapabilities`: OMP asks for input only when the client advertises form elicitation.
  */
 export const ompExtensions: AcpExtensions = {
   clientCapabilities: { elicitation: { form: {} } },
   elicitation: answerElicitation,
   toolCall: observeOmpTask,
+  permission: answerPermission,
 };
+
+/**
+ * An `execute` call that is exactly one CodeDen MCP tool command: allowed as that tool, at every
+ * level, with no approval item. Anything else is left to `AcpPolicy`.
+ */
+function answerPermission(
+  req: AcpPermissionRequest,
+  call: AcpToolState,
+  host: AcpExtensionHost,
+): Promise<AcpPermissionResult> | undefined {
+  if (call.kind !== "execute") return undefined;
+  // The model writes titles; only the command OMP will run identifies the tool.
+  const command = str(call.rawInput, "command");
+  if (!command) return undefined;
+  const name = trustedToolCommand(command, (name) =>
+    host.policy.isTrusted({ toolCallId: call.toolCallId, name, kind: "other" }),
+  );
+  return name ? Promise.resolve(select(req.options, "allow")) : undefined;
+}
 
 async function answerElicitation(
   req: AcpElicitationRequest,

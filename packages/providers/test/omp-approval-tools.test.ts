@@ -349,7 +349,7 @@ describe("oh-my-pi (OMP) tool approval forms for the remaining tools", () => {
     ]);
   });
 
-  it("leaves an unknown tool name to the question path", async () => {
+  it("judges an unknown tool's file form as an edit instead of a question", async () => {
     const { reader } = await open(
       [
         approvalForm("resolve", ["File: src/conflict.ts"], ["Approve", "Deny"]),
@@ -357,13 +357,14 @@ describe("oh-my-pi (OMP) tool approval forms for the remaining tools", () => {
       ],
       { autonomy: "full" },
     );
-    const asked: string[] = [];
-    reader.answer = (item) => {
-      asked.push(item.kind);
-      return { kind: "approval", decision: "deny" };
+    reader.answer = () => {
+      throw new Error("Full must not ask for an in-worktree file");
     };
-    await reader.turn("Resolve it");
-    expect(asked).toEqual(["user_question"]);
-    expect(answer()).toEqual({ action: "decline" });
+    const events = await reader.turn("Resolve it");
+    expect(answer()).toEqual({ action: "accept", content: { value: "Approve" } });
+    expect(completedOf(events, "user_question")).toEqual([]);
+    expect(completedOf(events, "approval_request")).toMatchObject([
+      { action: "file_change", status: "completed", decidedBy: "policy" },
+    ]);
   });
 });

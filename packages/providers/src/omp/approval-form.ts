@@ -12,6 +12,7 @@ import type {
 } from "../acp/protocol";
 import { str } from "../util/text";
 import { ompMemoryRoots } from "./memory";
+import { trustedToolCommand } from "./trusted-command";
 
 /**
  * OMP's own tool approval (§11.2). Its extension UI has no approval dialog over ACP, so
@@ -23,10 +24,12 @@ import { ompMemoryRoots } from "./memory";
  * judged from the language and code it shows, the way inline code is judged elsewhere; a
  * truncated code also leaves the question path. MCP tools (`mcp__<server>_<tool>`) are judged
  * from the name alone: CodeDen's own servers run without a question, other servers follow the
- * permission level like any other MCP call. Delegation and OMP's session stores are judged by
- * name; its memory tools are judged as writes to their local store, and an LSP rename always
- * asks because the form names only one of the files it may rewrite. Desktop and browser control
- * always asks, because the level alone can't prove an arbitrary action safe.
+ * permission level like any other MCP call. OMP runs MCP tools as commands, so a bash form whose
+ * whole command is one `mcp__<server>_<tool>` invocation of a trusted server is judged as that
+ * MCP call too. Delegation and OMP's session stores are judged by name; its memory tools are
+ * judged as writes to their local store, and an LSP rename always asks because the form names
+ * only one of the files it may rewrite. Desktop and browser control always asks, because the
+ * level alone can't prove an arbitrary action safe.
  */
 interface ToolApproval {
   call: AcpToolState;
@@ -42,7 +45,9 @@ interface ToolApproval {
  * OMP tool names whose approval prompt CodeDen can judge, and the call kind it judges them as.
  * `other` tools are decided by name alone (Full/Auto allow, Supervised asks, read-only
  * refuses); an edit is classified from the paths the tool call or the form names, plus OMP's
- * memory store for its memory tools. `eval` is judged from its code in AcpPolicy.
+ * memory store for its memory tools. `eval` is judged from its code in AcpPolicy. A tool missing
+ * here is still an approval when the form carries the Approve/Deny select: it is judged from the
+ * command or files the form names, else by its name alone.
  */
 const APPROVAL_KINDS: Record<string, "execute" | "edit" | "delete" | "move" | "other"> = {
   bash: "execute",
@@ -114,9 +119,12 @@ function toolApproval(
     return answers ? { ...namedApprovalCall(tool, host), ...answers, unproven } : undefined;
   }
   const kind = Object.hasOwn(APPROVAL_KINDS, tool) ? APPROVAL_KINDS[tool] : undefined;
-  if (kind === undefined) return undefined;
   const answers = approvalAnswers(req.requestedSchema);
   if (!answers) return undefined;
+  // An `Allow tool: <name>` form with the Approve/Deny select is an approval whatever the tool:
+  // one CodeDen has no mapping for is judged by the command or files the form names, else by its
+  // name alone. A target the form can't show in full stays a question.
+  if (kind === undefined) return nativeApproval(tool, message, answers, host);
   if (tool === "eval") {
     const details = evalDetails(message);
     return details ? { ...evalApprovalCall(details, host), ...answers } : undefined;
@@ -140,6 +148,20 @@ function toolApproval(
   if (!matched) return undefined;
   // A command with no readable command line is not something the policy can judge safely.
   if (kind === "execute" && !commandOf(matched.call).trim()) return undefined;
+  // OMP runs CodeDen's MCP tools as `mcp__…` commands, which the read-only allowlist refuses:
+  // a form for exactly one such command is judged as the MCP tool, which runs silently.
+  const toolCommand =
+    kind === "execute" && details.command
+      ? trustedToolCommand(details.command, (name) =>
+          host.policy.isTrusted({ toolCallId: matched.call.toolCallId, name, kind: "other" }),
+        )
+      : undefined;
+  if (toolCommand) {
+    return {
+      call: { toolCallId: matched.call.toolCallId, name: toolCommand, kind: "other" },
+      ...answers,
+    };
+  }
   // A rename's workspace edit can reach files the form's one target doesn't name.
   const action = (str(matched.call.rawInput, "action") ?? details.action)?.toLowerCase();
   const lspUnproven =
@@ -147,6 +169,32 @@ function toolApproval(
       ? "OMP asks for an LSP rename, which can rewrite files the form doesn't name"
       : undefined;
   return { ...matched, ...answers, ...(lspUnproven ? { unproven: lspUnproven } : {}) };
+}
+
+/**
+ * An approval form for a native OMP tool CodeDen has no mapping for (`commit`, `debug`, ...):
+ * judge the command or files the form names, else the tool's name alone (`opaque`, which the
+ * policy decides by level). A truncated or unreadable target leaves the form a question.
+ */
+function nativeApproval(
+  tool: string,
+  message: string,
+  answers: { allow: AcpElicitationValue; deny: AcpElicitationValue },
+  host: AcpExtensionHost,
+): ToolApproval | undefined {
+  const details = approvalDetails(message, host.cwd);
+  if (!details.exact) return undefined;
+  if (details.command) {
+    const matched = approvalCall(tool, "execute", details, host);
+    if (!matched || !commandOf(matched.call).trim()) return undefined;
+    return { ...matched, ...answers };
+  }
+  if (details.paths.length > 0) {
+    const matched = approvalCall(tool, "edit", details, host);
+    return matched ? { ...matched, ...answers } : undefined;
+  }
+  const named = namedApprovalCall(tool, host);
+  return { ...named, call: { ...named.call, kind: "opaque" }, ...answers };
 }
 
 /** The call OMP's prompt names, attached to the open tool call when OMP reported it. */

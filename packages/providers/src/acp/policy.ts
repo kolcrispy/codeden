@@ -63,7 +63,8 @@ export const WRITE_KINDS = new Set(["edit", "delete", "move"]);
  * While planning, edits and writing commands are refused at every level. An OMP `eval` call is
  * judged as code (its writes, reads and commands), and read-only and plan-mode sessions refuse
  * it. Tools of CodeDen's own (trusted) MCP servers never ask; other MCP and unknown tools ask
- * under supervised and are refused for read-only sessions.
+ * under supervised and are refused for read-only sessions. An OMP native tool whose approval
+ * form names no command or file (`opaque`) follows the same rule, reported as a tool ask.
  */
 export class AcpPolicy {
   private readonly sessionAllow = new Set<string>();
@@ -110,6 +111,9 @@ export class AcpPolicy {
     const kind = typeof call.kind === "string" ? call.kind : "other";
     if (kind === "execute") return this.shell(call);
     if (WRITE_KINDS.has(kind)) return this.edit(call);
+    // An OMP native tool whose form names no command or file: no target to classify, so the
+    // level decides, as for any tool CodeDen can't judge.
+    if (kind === "opaque") return this.opaque(call);
     if (kind === "read" || kind === "search") {
       return this.gate(this.firstRisk(pathsOf(call, this.ctx.cwd), classifyRead), undefined, true);
     }
@@ -137,6 +141,30 @@ export class AcpPolicy {
       mcp ? "tool" : "other",
       mcp ? `The agent asks to run ${mcp.server}: ${mcp.tool}` : "The agent asks before this tool",
     );
+  }
+
+  /**
+   * An OMP native tool whose approval form names neither a command nor a file (`commit`, `hub`,
+   * `debug`, ...): CodeDen has nothing to classify, so the level decides. Refused while planning
+   * or read-only, asks under Supervised, runs at Auto and Full; a session grant for the same
+   * name is honoured by `decide`.
+   */
+  private opaque(call: AcpToolState): AcpPolicyDecision {
+    if (this.planning && !this.isReadOnly) {
+      return {
+        kind: "deny",
+        message:
+          "Plan mode: this tool is not allowed until the plan is approved. Present the plan instead.",
+      };
+    }
+    if (this.isReadOnly) {
+      return { kind: "deny", message: `${this.readOnlyPrefix()}: this tool is not allowed.` };
+    }
+    if (this.autonomy === "supervised") {
+      const tool = call.name?.trim() || "an unknown tool";
+      return { kind: "ask", action: "tool", reason: `The agent asks to run ${tool}` };
+    }
+    return ALLOW;
   }
 
   /**
