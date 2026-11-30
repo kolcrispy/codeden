@@ -1,0 +1,227 @@
+$ pnpm typecheck
+
+> codeden-monorepo@ typecheck C:\Users\kolcrispy\.codeden\wt\codeden\98ebce11
+> pnpm -r run typecheck
+
+Scope: 7 of 8 workspace projects
+packages/contracts typecheck$ tsc --noEmit
+packages/contracts typecheck: Done
+packages/providers typecheck$ tsc --noEmit
+packages/providers typecheck: Done
+apps/runner typecheck$ tsc --noEmit
+apps/runner typecheck: Done
+apps/server typecheck$ tsc --noEmit
+apps/server typecheck: Done
+apps/web typecheck$ tsc --noEmit
+apps/web typecheck: Done
+apps/cli typecheck$ tsc --noEmit
+apps/desktop typecheck$ tsc --noEmit
+apps/cli typecheck: Done
+apps/desktop typecheck: Done
+
+$ pnpm lint
+
+> codeden-monorepo@ lint C:\Users\kolcrispy\.codeden\wt\codeden\98ebce11
+> biome check .
+
+apps\desktop\test\desktop-app.test.ts:37:27 lint/complexity/useLiteralKeys  FIXABLE  ━━━━━━━━━━━━━━━
+
+  i The computed expression can be simplified without the use of a string literal.
+  
+    35 │   vi.mocked(dialog.showMessageBox).mockReturnValueOnce(answer.promise);
+    36 │   vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 0, checkboxChecked: false });
+  > 37 │   const exited = instance["onServerExit"](1);
+       │                           ^^^^^^^^^^^^^^
+    38 │   const replacement = { ...attached, server: {} as NonNullable<Connection["server"]> };
+    39 │   instance["conn"] = replacement;
+  
+  i A literal key is easier to read, and tools such as type checkers and minifiers can understand the property name.
+  
+  i Unsafe fix: Use a literal key instead.
+  
+    35 35 │     vi.mocked(dialog.showMessageBox).mockReturnValueOnce(answer.promise);
+    36 36 │     vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 0, checkboxChecked: false });
+    37    │ - ··const·exited·=·instance["onServerExit"](1);
+       37 │ + ··const·exited·=·instance.onServerExit(1);
+    38 38 │     const replacement = { ...attached, server: {} as NonNullable<Connection["server"]> };
+    39 39 │     instance["conn"] = replacement;
+  
+
+apps\desktop\test\desktop-app.test.ts:39:12 lint/complexity/useLiteralKeys  FIXABLE  ━━━━━━━━━━━━━━━
+
+  i The computed expression can be simplified without the use of a string literal.
+  
+    37 │   const exited = instance["onServerExit"](1);
+    38 │   const replacement = { ...attached, server: {} as NonNullable<Connection["server"]> };
+  > 39 │   instance["conn"] = replacement;
+       │            ^^^^^^
+    40 │   instance["window"] = { showRecovery: vi.fn() } as unknown as (typeof instance)["window"];
+    41 │   vi.mocked(connect).mockRejectedValue(new Error("unexpected reconnect"));
+  
+  i A literal key is easier to read, and tools such as type checkers and minifiers can understand the property name.
+  
+  i Unsafe fix: Use a literal key instead.
+  
+    37 37 │     const exited = instance["onServerExit"](1);
+    38 38 │     const replacement = { ...attached, server: {} as NonNullable<Connection["server"]> };
+    39    │ - ··instance["conn"]·=·replacement;
+       39 │ + ··instance.conn·=·replacement;
+    40 40 │     instance["window"] = { showRecovery: vi.fn() } as unknown as (typeof instance)["window"];
+    41 41 │     vi.mocked(connect).mockRejectedValue(new Error("unexpected reconnect"));
+  
+
+apps\desktop\test\desktop-app.test.ts:40:12 lint/complexity/useLiteralKeys  FIXABLE  ━━━━━━━━━━━━━━━
+
+  i The computed expression can be simplified without the use of a string literal.
+  
+    38 │   const replacement = { ...attached, server: {} as NonNullable<Connection["server"]> };
+    39 │   instance["conn"] = replacement;
+  > 40 │   instance["window"] = { showRecovery: vi.fn() } as unknown as (typeof instance)["window"];
+       │            ^^^^^^^^
+    41 │   vi.mocked(connect).mockRejectedValue(new Error("unexpected reconnect"));
+    42 │ 
+  
+  i A literal key is easier to read, and tools such as type checkers and minifiers can understand the property name.
+  
+  i Unsafe fix: Use a literal key instead.
+  
+    38 38 │     const replacement = { ...attached, server: {} as NonNullable<Connection["server"]> };
+    39 39 │     instance["conn"] = replacement;
+    40    │ - ··instance["window"]·=·{·showRecovery:·vi.fn()·}·as·unknown·as·(typeof·instance)["window"];
+       40 │ + ··instance.window·=·{·showRecovery:·vi.fn()·}·as·unknown·as·(typeof·instance)["window"];
+    41 41 │     vi.mocked(connect).mockRejectedValue(new Error("unexpected reconnect"));
+    42 42 │   
+  
+
+apps\desktop\test\desktop-app.test.ts:47:19 lint/complexity/useLiteralKeys  FIXABLE  ━━━━━━━━━━━━━━━
+
+  i The computed expression can be simplified without the use of a string literal.
+  
+    46 │   expect(connect).not.toHaveBeenCalled();
+  > 47 │   expect(instance["conn"]).toBe(replacement);
+       │                   ^^^^^^
+    48 │ });
+    49 │ 
+  
+  i A literal key is easier to read, and tools such as type checkers and minifiers can understand the property name.
+  
+  i Unsafe fix: Use a literal key instead.
+  
+    45 45 │   
+    46 46 │     expect(connect).not.toHaveBeenCalled();
+    47    │ - ··expect(instance["conn"]).toBe(replacement);
+       47 │ + ··expect(instance.conn).toBe(replacement);
+    48 48 │   });
+    49 49 │   
+  
+
+apps\desktop\test\desktop-app.test.ts:60:14 lint/complexity/useLiteralKeys  FIXABLE  ━━━━━━━━━━━━━━━
+
+  i The computed expression can be simplified without the use of a string literal.
+  
+    58 │   async ({ healthy, gone, reconnects }) => {
+    59 │     const instance = desktop();
+  > 60 │     instance["conn"] = attached;
+       │              ^^^^^^
+    61 │     vi.mocked(serverHealthy).mockResolvedValue(healthy);
+    62 │     vi.mocked(mayReconnect).mockResolvedValue(gone);
+  
+  i A literal key is easier to read, and tools such as type checkers and minifiers can understand the property name.
+  
+  i Unsafe fix: Use a literal key instead.
+  
+    58 58 │     async ({ healthy, gone, reconnects }) => {
+    59 59 │       const instance = desktop();
+    60    │ - ····instance["conn"]·=·attached;
+       60 │ + ····instance.conn·=·attached;
+    61 61 │       vi.mocked(serverHealthy).mockResolvedValue(healthy);
+    62 62 │       vi.mocked(mayReconnect).mockResolvedValue(gone);
+  
+
+apps\desktop\test\desktop-app.test.ts:67:27 lint/complexity/useLiteralKeys  FIXABLE  ━━━━━━━━━━━━━━━
+
+  i The computed expression can be simplified without the use of a string literal.
+  
+    65 │     const load = vi.spyOn(methods, "loadUi").mockResolvedValue();
+    66 │ 
+  > 67 │     const help = instance["menu"]().find((item) => item.role === "help")?.submenu;
+       │                           ^^^^^^
+    68 │     const retry = Array.isArray(help)
+    69 │       ? help.find((item) => item.label === "Retry Loading CodeDen")
+  
+  i A literal key is easier to read, and tools such as type checkers and minifiers can understand the property name.
+  
+  i Unsafe fix: Use a literal key instead.
+  
+    65 65 │       const load = vi.spyOn(methods, "loadUi").mockResolvedValue();
+    66 66 │   
+    67    │ - ····const·help·=·instance["menu"]().find((item)·=>·item.role·===·"help")?.submenu;
+       67 │ + ····const·help·=·instance.menu().find((item)·=>·item.role·===·"help")?.submenu;
+    68 68 │       const retry = Array.isArray(help)
+    69 69 │         ? help.find((item) => item.label === "Retry Loading CodeDen")
+  
+
+apps\desktop\test\desktop-app.test.ts:76:21 lint/complexity/useLiteralKeys  FIXABLE  ━━━━━━━━━━━━━━━
+
+  i The computed expression can be simplified without the use of a string literal.
+  
+    75 │     expect(serverHealthy).toHaveBeenCalledWith(attached.url);
+  > 76 │     expect(instance["conn"]).toBe(reconnects ? undefined : attached);
+       │                     ^^^^^^
+    77 │     expect(open).toHaveBeenCalledTimes(reconnects ? 1 : 0);
+    78 │     expect(load).toHaveBeenCalledTimes(reconnects ? 0 : 1);
+  
+  i A literal key is easier to read, and tools such as type checkers and minifiers can understand the property name.
+  
+  i Unsafe fix: Use a literal key instead.
+  
+    74 74 │   
+    75 75 │       expect(serverHealthy).toHaveBeenCalledWith(attached.url);
+    76    │ - ····expect(instance["conn"]).toBe(reconnects·?·undefined·:·attached);
+       76 │ + ····expect(instance.conn).toBe(reconnects·?·undefined·:·attached);
+    77 77 │       expect(open).toHaveBeenCalledTimes(reconnects ? 1 : 0);
+    78 78 │       expect(load).toHaveBeenCalledTimes(reconnects ? 0 : 1);
+  
+
+Checked 2179 files in 8s. No fixes applied.
+Found 7 infos.
+
+$ pnpm exec vitest run apps/server/test/prompts.test.ts apps/server/test/codeden-home-briefs.test.ts apps/server/test/orchestration-local-time.test.ts scripts/ci-workflows.test.mjs
+The machine is busy (38% idle): 3 test workers.
+
+ RUN  v5.1.0 C:/Users/kolcrispy/.codeden/wt/codeden/98ebce11
+
+
+ Test Files  4 passed (4)
+      Tests  48 passed (48)
+   Start at  12:00:29
+   Duration  14.57s (transform 81%, import 17%, tests 1%)
+
+
+$ node scripts/test-under-load.mjs --runs 1 --parallel 1 -- --project @codeden/contracts
+
+=== run 1/1 with 0 busy threads ===
+
+(node:47716) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+> codeden-monorepo@ test C:\Users\kolcrispy\.codeden\wt\codeden\98ebce11
+> vitest run "--project" "@codeden/contracts"
+
+The machine is busy (30% idle): 3 test workers.
+
+ RUN  v5.1.0 C:/Users/kolcrispy/.codeden/wt/codeden/98ebce11
+
+
+ Test Files  59 passed (59)
+      Tests  440 passed (440)
+   Start at  12:00:47
+   Duration  34.36s (import 77%, transform 12%, tests 9%, worker 2%)
+
+    Isolate  59 workers spawned · ~485ms startup each (spawn + environment, per file)
+             at least ~9.06s faster with isolate: false — reuses workers across files instead of one per file
+
+
+=== pnpm test under 0 busy threads ===
+run 1: PASS | 38s, files: 59 passed (59), tests: 440 passed (440)
+1/1 runs passed
