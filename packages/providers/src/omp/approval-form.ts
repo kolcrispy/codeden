@@ -111,7 +111,15 @@ function toolApproval(
     const answers = approvalAnswers(req.requestedSchema);
     if (!answers) return undefined;
     const details = approvalDetails(message, host.cwd);
-    return details.exact ? { ...namedApprovalCall(tool, host), ...answers } : undefined;
+    if (!details.exact) return undefined;
+    // OMP may have reported the command it runs as an `execute` call before asking; the form
+    // names the MCP tool, so judge that call as the tool, not as the command.
+    const named = namedApprovalCall(tool, host);
+    return {
+      ...named,
+      call: { ...named.call, kind: "other", name: tool },
+      ...answers,
+    };
   }
   const unproven = Object.hasOwn(UNPROVEN_TOOLS, tool) ? UNPROVEN_TOOLS[tool] : undefined;
   if (unproven !== undefined) {
